@@ -1,6 +1,6 @@
 // Sweet Home — the Three.js scene: the house in 3D (walls, rooms, furniture, lights, doors, labels, camera)
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { toColor, lineOf, inPoly, polyArea, zoneWalls, zonePoint, spotLayout, lightRegions } from './model.js';
+import { toColor, lineOf, inPoly, roofsOf, roofHeight, polyArea, zoneWalls, zonePoint, spotLayout, lightRegions } from './model.js';
 import { t as tr } from './i18n.js';
 import { plantParts } from './plants.js';
 import { outerWalls, bulbsAlong, treeSpot, BULB_COLORS } from './christmas.js';
@@ -47,7 +47,7 @@ export class HouseScene {
   async _build() {
     const T = this.T;
     const breathe = () => new Promise(res => setTimeout(res, 0));
-    const steps = MODEL.gltf ? ['_lights', '_ground', '_buildRooms', '_buildGltf', '_buildDoors', '_buildACs', '_labels', '_input'] : ['_lights', '_ground', '_buildRooms', '_buildWalls', '_buildFurniture', '_buildDoors', '_buildACs', '_labels', '_input'];
+    const steps = MODEL.gltf ? ['_lights', '_ground', '_buildRooms', '_buildGltf', '_buildDoors', '_buildACs', '_labels', '_input'] : ['_lights', '_ground', '_buildRooms', '_buildWalls', '_buildRoof', '_buildFurniture', '_buildDoors', '_buildACs', '_labels', '_input'];
     for (const step of steps) { await this[step](); await breathe(); }
     this._rlInit();
     this.ro = new ResizeObserver(() => this._resize()); this.ro.observe(this.vp);
@@ -691,6 +691,37 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
       const [cx, cz] = this.w((x1 + x2) / 2, (z1 + z2) / 2);
       m.position.set(cx, y0 + h / 2, cz); m.rotation.y = -Math.atan2(z2 - z1, x2 - x1); m.castShadow = cast; m.receiveShadow = true; this._at().add(m); cur?.push(m); return m;
     };
+    // under a `roof` a wall piece is cut along the sloped ceiling: `band` draws it from `lo` up to `hi` (both above the
+    // floor), lowered to the ceiling wherever that is lower, as one extruded outline (a wall under the ridge gets its peak)
+    const roofs = this.roofs = roofsOf(this.card?._config?.house?.roof);
+    const band = (mat, x1, z1, x2, z2, lo, hi, thick, cast = true, over = thick) => {
+      const l = this._cl ?? 0, len = Math.hypot(x2 - x1, z2 - z1);
+      if (!roofs.some(R => R.level === l) || len < 0.01) return hi > lo ? add(mat, x1, z1, x2, z2, lo, hi - lo, thick, cast, over) : null;
+      const n = Math.max(2, Math.ceil((len + over) / 0.1)), top = [];
+      for (let i = 0; i <= n; i++) { const s = -over / 2 + (len + over) * i / n, f = s / len; top.push([s, Math.min(hi, roofHeight(roofs, l, x1 + (x2 - x1) * f, z1 + (z2 - z1) * f))]); }
+      if (top.every(([, y]) => y >= hi - 0.005)) return add(mat, x1, z1, x2, z2, lo, hi - lo, thick, cast, over);
+      if (top.every(([, y]) => y <= lo + 0.01)) return null;
+      const sh = new T.Shape(); sh.moveTo(top[0][0], lo); sh.lineTo(top[n][0], lo);
+      for (let i = n; i >= 0; i--) sh.lineTo(top[i][0], Math.max(lo, top[i][1]));
+      const geo = new T.ExtrudeGeometry(sh, { depth: thick, bevelEnabled: false }); geo.translate(0, 0, -thick / 2);
+      const m = new T.Mesh(geo, mat), [px, pz] = this.w(x1, z1);
+      m.position.set(px, 0, pz); m.rotation.y = -Math.atan2(z2 - z1, x2 - x1); m.castShadow = cast; m.receiveShadow = true; this._at().add(m); cur?.push(m); return m;
+    };
+    // the dark cap on a wall's top, following the sloped ceiling where it comes lower (one strip along the slope)
+    const cap = (x1, z1, x2, z2, h, thick, over = thick) => {
+      const l = this._cl ?? 0, len = Math.hypot(x2 - x1, z2 - z1);
+      if (!roofs.some(R => R.level === l) || len < 0.01) return add(capMat, x1, z1, x2, z2, h, 0.04, thick, false, over);
+      const n = Math.max(2, Math.ceil((len + over) / 0.1)), ys = [];
+      for (let i = 0; i <= n; i++) { const s = -over / 2 + (len + over) * i / n, f = s / len; ys.push([s, Math.min(h, roofHeight(roofs, l, x1 + (x2 - x1) * f, z1 + (z2 - z1) * f))]); }
+      if (ys.every(([, y]) => y >= h - 0.005)) return add(capMat, x1, z1, x2, z2, h, 0.04, thick, false, over);
+      const pts = ys.filter(([, y]) => y > 0.05); if (pts.length < 2) return null;
+      const sh = new T.Shape(); sh.moveTo(pts[0][0], pts[0][1]);
+      for (const [s2, y] of pts.slice(1)) sh.lineTo(s2, y);
+      for (const [s2, y] of pts.slice().reverse()) sh.lineTo(s2, y + 0.04);
+      const geo = new T.ExtrudeGeometry(sh, { depth: thick, bevelEnabled: false }); geo.translate(0, 0, -thick / 2);
+      const m = new T.Mesh(geo, capMat), [px, pz] = this.w(x1, z1);
+      m.position.set(px, 0, pz); m.rotation.y = -Math.atan2(z2 - z1, x2 - x1); m.receiveShadow = true; this._at().add(m); cur?.push(m); return m;
+    };
     // `wall_fade`: the outer walls whose outside faces the camera turn see-through (a cut-away view that follows the camera)
     const fade = this.card?._config?.wall_fade === true; let cur = null; this.fadeWalls = [];
     // an outer wall has no room on one of its sides: it is drawn thicker
@@ -733,15 +764,15 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
       } else if (type === 'win') {
         const sill = Math.min(WALL_H - 0.15, win?.sill ?? 0.75); // each window's own sill (0: down to the floor)
         const top = win?.top != null ? Math.min(WALL_H, Math.max(sill + 0.1, win.top)) : WALL_H; // and its top (a lintel above it)
-        if (sill > 0.02) add(wallMat, x1, z1, x2, z2, 0, sill, t);
-        add(frameMat, x1, z1, x2, z2, sill, 0.04, t + 0.02);
-        add(glassMat, x1, z1, x2, z2, sill + 0.04, top - sill - 0.04, 0.04, false);
-        if (top < WALL_H - 0.02) { add(frameMat, x1, z1, x2, z2, top - 0.04, 0.04, t + 0.02); add(wallMat, x1, z1, x2, z2, top, WALL_H - top, t); }
-        add(capMat, x1, z1, x2, z2, WALL_H, 0.04, t);
+        if (sill > 0.02) band(wallMat, x1, z1, x2, z2, 0, sill, t);
+        band(frameMat, x1, z1, x2, z2, sill, sill + 0.04, t + 0.02);
+        band(glassMat, x1, z1, x2, z2, sill + 0.04, top, 0.04, false);
+        if (top < WALL_H - 0.02) { band(frameMat, x1, z1, x2, z2, top - 0.04, top, t + 0.02); band(wallMat, x1, z1, x2, z2, top, WALL_H, t); }
+        cap(x1, z1, x2, z2, WALL_H, t);
       } else {
         const h = o?.h ? Math.min(WALL_H, o.h) : WALL_H;
-        add(wallMat, x1, z1, x2, z2, 0, h, t, true, over);
-        add(capMat, x1, z1, x2, z2, h, 0.04, t + 0.005, false, over);
+        band(wallMat, x1, z1, x2, z2, 0, h, t, true, over);
+        cap(x1, z1, x2, z2, h, t + 0.005, over);
       }
       if (cur?.length) { // its own materials, so it can fade alone; `out`: the side away from the rooms
         const inN = inside(mx + nx, mz + nz, lvl ?? 0), out = [inN ? -nx / 0.3 : nx / 0.3, inN ? -nz / 0.3 : nz / 0.3];
@@ -765,10 +796,71 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
       W.op += d * k; mv += Math.abs(d);
       for (const m of W.meshes) {
         const mat = m.material, op = (m.userData.op0 ?? 1) * W.op;
-        mat.opacity = op; mat.transparent = op < 0.999 || (m.userData.op0 ?? 1) < 1; mat.depthWrite = W.op > 0.6; m.castShadow = !!m.userData.cast0 && W.op > 0.6; mat.needsUpdate = true;
+        mat.opacity = op; mat.transparent = op < 0.999 || (m.userData.op0 ?? 1) < 1; mat.depthWrite = m.userData.dw0 !== false && W.op > 0.6; m.castShadow = !!m.userData.cast0 && W.op > 0.6; mat.needsUpdate = true;
       }
     }
     return mv;
+  }
+
+  // `roof`: the sloped ceilings, from the top of the knee wall up to where the walls are cut (the wall height), as light
+  // see-through panes, with skylights as glass in them. The walls under them are cut along them in _buildWalls.
+  _buildRoof() {
+    const T = this.T, roofs = this.roofs || []; if (!roofs.length) return;
+    const fade = this.card?._config?.wall_fade === true;
+    for (const R of roofs) {
+      const rs = ROOMS.filter(r => r.level === R.level); if (!rs.length) continue;
+      const pts = rs.flatMap(r => r.poly || r.rects.flatMap(([a, b, c, d]) => [[a, b], [c, d]]));
+      const xs = pts.map(p => p[0]), zs = pts.map(p => p[1]), bx = [Math.min(...xs), Math.max(...xs)], bz = [Math.min(...zs), Math.max(...zs)];
+      const X = R.ridge === 'x', U = X ? bx : bz, V = X ? bz : bx; // u: along the ridge, v: across it
+      const P = (u, v) => X ? [u, v] : [v, u];
+      this._cl = R.level;
+      const mat = new T.MeshStandardMaterial({ color: 0xf3eee6, roughness: 0.9, transparent: true, opacity: 0.42, side: T.DoubleSide, depthWrite: false });
+      const edgeMat = new T.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6, transparent: true, opacity: 0.85 });
+      const glass = new T.MeshPhysicalMaterial({ color: 0x9ad7ff, transparent: true, opacity: 0.5, roughness: 0.05, emissive: 0x1d4ed8, emissiveIntensity: 0.15, side: T.DoubleSide, depthWrite: false });
+      // the stretches along the ridge that a dormer doesn't break, on one side (-1: towards the lower v, 1: the other)
+      const free = side => {
+        let segs = [[U[0], U[1]]];
+        for (const [a, b, c, d] of R.dormers) {
+          const [u0, u1, v0, v1] = X ? [a, c, b, d] : [b, d, a, c];
+          if (side < 0 ? v0 >= R.at : v1 <= R.at) continue;
+          segs = segs.flatMap(([s0, s1]) => u1 <= s0 || u0 >= s1 ? [[s0, s1]] : [[s0, u0], [u1, s1]].filter(([p, q]) => q - p > 0.05));
+        }
+        return segs;
+      };
+      const quad = (m, a, b, c, d) => { // four plan corners with their heights → one pane
+        const g = new T.BufferGeometry(), v = [a, b, c, d].flatMap(([x, y, z]) => { const [wx, wz] = this.w(x, z); return [wx, y, wz]; });
+        g.setAttribute('position', new T.Float32BufferAttribute(v, 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.computeVertexNormals();
+        const mesh = new T.Mesh(g, m); mesh.receiveShadow = true; this._at().add(mesh); return mesh;
+      };
+      for (const side of [-1, 1]) {
+        const tan = R.tan[side < 0 ? 0 : 1], vOut = side < 0 ? V[0] : V[1];
+        if (side < 0 ? vOut >= R.at : vOut <= R.at) continue;
+        const hOut = R.height - Math.abs(vOut - R.at) * tan; if (hOut >= WALL_H) continue; // the knee wall reaches the cut: no slope to see
+        const vCut = R.at + side * Math.max(0, (R.height - WALL_H) / tan), y0 = Math.max(0, hOut);
+        const vLow = hOut >= 0 ? vOut : R.at + side * R.height / tan;
+        const hAt = v => R.height - Math.abs(v - R.at) * tan;
+        for (const [u0, u1] of free(side)) {
+          const meshes = [];
+          const p = (u, v, y) => { const [x, z] = P(u, v); return [x, y, z]; };
+          meshes.push(quad(mat.clone(), p(u0, vLow, y0), p(u1, vLow, y0), p(u1, vCut, WALL_H), p(u0, vCut, WALL_H)));
+          const [ex, ez] = P((u0 + u1) / 2, vCut), e = new T.Mesh(new T.BoxGeometry(X ? u1 - u0 : 0.06, 0.04, X ? 0.06 : u1 - u0), edgeMat.clone());
+          const [wx, wz] = this.w(ex, ez); e.position.set(wx, WALL_H + 0.02, wz); this._at().add(e); meshes.push(e);
+          for (const [a, b, c, d] of R.skylights) { // a skylight: glass lying in the slope, a little inside it
+            const [s0, s1, t0, t1] = X ? [a, c, b, d] : [b, d, a, c];
+            const lo = Math.max(s0, u0), hi = Math.min(s1, u1), va = Math.max(Math.min(t0, t1), Math.min(vLow, vCut)), vb = Math.min(Math.max(t0, t1), Math.max(vLow, vCut));
+            if (hi - lo < 0.05 || vb - va < 0.05) continue;
+            const y = v => Math.min(WALL_H, hAt(v)) - 0.015;
+            meshes.push(quad(glass.clone(), p(lo, va, y(va)), p(hi, va, y(va)), p(hi, vb, y(vb)), p(lo, vb, y(vb))));
+          }
+          if (fade) { // they fade with the outer walls: their outside is the side the slope comes down to
+            const out = X ? [0, side] : [side, 0];
+            for (const m of meshes) { m.userData.op0 = m.material.opacity; m.userData.cast0 = false; m.userData.dw0 = m.material.depthWrite; }
+            this.fadeWalls.push({ meshes, out, op: 1 });
+          }
+        }
+      }
+    }
+    this._cl = 0;
   }
 
   _buildFurniture() {

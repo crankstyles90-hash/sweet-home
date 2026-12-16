@@ -1275,3 +1275,22 @@ test('Charging card: the car from the side, drawn from its body style and colour
   assert.ok(!/NaN|undefined/.test(bodies.map(b => carSide({ body: b }) + carSide({ body: b, roof: 'black' })).join('')), 'every number drawn');
   assert.ok(carSide({ body: 'suv' }).includes('class="rail"') && !carSide({ body: 'sedan' }).includes('class="rail"'));
 });
+
+// roof: sloped ceilings over a floor, dormers and skylights
+{
+  const { roofsOf, roofHeight } = await import('../src/model.js');
+  assert.deepEqual(roofsOf(null), []);
+  assert.deepEqual(roofsOf([{ at: 1 }]), [], 'a roof needs its ridge position and height');
+  const R = roofsOf({ level: 1, ridge: 'x', at: 5, height: 4, pitch: [45, 60], dormers: [[2, 0, 4, 3]], skylights: [[8, 6, 7, 7]] });
+  assert.equal(R.length, 1); assert.equal(R[0].ridge, 'x'); assert.deepEqual(R[0].skylights, [[7, 6, 8, 7]], 'corners in any order');
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
+  assert.ok(near(roofHeight(R, 1, 10, 5), 4), 'under the ridge');
+  assert.ok(near(roofHeight(R, 1, 10, 3), 2), '45° on the side towards the lower z');
+  assert.ok(near(roofHeight(R, 1, 10, 6), 4 - Math.tan(Math.PI / 3)), '60° on the other side');
+  assert.equal(roofHeight(R, 1, 3, 1), Infinity, 'a dormer with no ceiling of its own: no slope');
+  assert.equal(roofHeight(R, 0, 10, 3), Infinity, 'other floors have no roof');
+  const Z = roofsOf({ ridge: 'z', at: 2, height: 3, pitch: 45, dormers: [[0, 0, 1, 1, 2.5]] });
+  assert.ok(near(roofHeight(Z, 0, 1, 9), 2), 'ridge along z: the slope runs across x');
+  assert.ok(near(roofHeight(Z, 0, 0.5, 0.5), 2.5), 'a dormer with a flat ceiling');
+  console.log('roof ok');
+}

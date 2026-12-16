@@ -646,6 +646,39 @@ export function windowSize(w) {
   return { ...(sill != null ? { sill } : {}), ...(top != null ? { top: Math.max((sill ?? 0.75) + 0.1, top) } : {}) };
 }
 
+// `roof`: a pitched roof over a floor (an attic flat): { level, ridge: 'x' | 'z' (the way the ridge runs), at (where the
+// ridge is across it, plan metres), height (the ridge's height above that floor), pitch (degrees: one number, or
+// [the side towards the lower coordinate, the other side]), dormers: [[x1, z1, x2, z2, height?]] (where the roof is
+// raised: no slope there, or a flat ceiling at `height`), skylights: [[x1, z1, x2, z2]] (windows in the slope) }.
+// One roof or a list of them (one per floor). Returns the ones that make sense, with the slopes as rises per metre.
+export function roofsOf(v) {
+  const out = [];
+  for (const r of (Array.isArray(v) ? v : v ? [v] : [])) {
+    if (!r || typeof r !== 'object' || !isNum(r.at) || !isNum(r.height)) continue;
+    const p = Array.isArray(r.pitch) ? r.pitch : [r.pitch, r.pitch];
+    const tan = p.slice(0, 2).map(d => { const n = isNum(d) ? Number(d) : 45; return Math.tan(Math.min(80, Math.max(5, n)) * Math.PI / 180); });
+    const rects = k => arr(r[k]).filter(q => Array.isArray(q) && q.slice(0, 4).every(isNum)).map(q => {
+      const [a, b, c, d] = q.map(Number); return [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d), ...(isNum(q[4]) ? [Number(q[4])] : [])];
+    });
+    out.push({ level: isNum(r.level) ? Number(r.level) : 0, ridge: r.ridge === 'z' ? 'z' : 'x', at: Number(r.at), height: Math.max(0.5, Number(r.height)), tan, dormers: rects('dormers'), skylights: rects('skylights') });
+  }
+  return out;
+}
+
+// how high the ceiling is at plan point (x, z) on `level` under the roofs (Infinity: no roof there, or a dormer with no
+// ceiling of its own)
+export function roofHeight(roofs, level, x, z) {
+  let h = Infinity;
+  for (const R of roofs || []) {
+    if (R.level !== level) continue;
+    const v = R.ridge === 'x' ? z : x, d = v - R.at;
+    let y = R.height - Math.abs(d) * R.tan[d < 0 ? 0 : 1];
+    for (const [a, b, c, e, dh] of R.dormers) if (x >= a && x <= c && z >= b && z <= e) y = Math.max(y, dh ?? Infinity);
+    h = Math.min(h, y);
+  }
+  return h;
+}
+
 // cuts gaps into wall segments [x1, z1, x2, z2, type, level, …] where the gap segments [x1, z1, x2, z2, level] lie on them
 export function cutWalls(walls, gaps) {
   let out = walls;
