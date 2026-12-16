@@ -47,7 +47,7 @@ export class HouseScene {
   async _build() {
     const T = this.T;
     const breathe = () => new Promise(res => setTimeout(res, 0));
-    const steps = MODEL.gltf ? ['_lights', '_ground', '_buildRooms', '_buildGltf', '_buildDoors', '_buildACs', '_labels', '_input'] : ['_lights', '_ground', '_buildRooms', '_buildWalls', '_buildRoof', '_buildFurniture', '_buildDoors', '_buildACs', '_labels', '_input'];
+    const steps = MODEL.gltf ? ['_lights', '_ground', '_buildRooms', '_buildGltf', '_buildDoors', '_buildACs', '_labels', '_input'] : ['_lights', '_ground', '_buildRooms', '_buildWalls', '_buildRoof', '_buildFurniture', '_clipToRoof', '_buildDoors', '_buildACs', '_labels', '_input'];
     for (const step of steps) { await this[step](); await breathe(); }
     this._rlInit();
     this.ro = new ResizeObserver(() => this._resize()); this.ro.observe(this.vp);
@@ -885,6 +885,36 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
       }
     }
     this._cl = 0;
+    this._preRoof = new Map(roofs.map(R => [R.level, new Set(this.lv[R.level]?.children || [])]));
+  }
+  // under a `roof`, the furniture is cut where it would go through a sloped ceiling (each piece by the slopes over it: a
+  // piece standing in a dormer is not cut by the slope that dormer breaks)
+  _clipToRoof() {
+    const T = this.T, roofs = this._roofs(); if (!roofs.length || !this._preRoof) return;
+    let any = false;
+    for (const [lvl, before] of this._preRoof) {
+      const g = this.lv[lvl]; if (!g) continue;
+      for (const o of g.children) {
+        if (before.has(o)) continue;
+        const box = new T.Box3().setFromObject(o); if (box.isEmpty()) continue;
+        const c = box.getCenter(new T.Vector3()), x = c.x + CX, z = c.z + CZ, planes = [];
+        for (const R of roofs.filter(q => q.level === lvl)) for (const side of [-1, 1]) {
+          const X = R.ridge === 'x', v = X ? z : x, u = X ? x : z;
+          if (R.dormers.some(([a, b, cc, d]) => { const [u0, u1, v0, v1] = X ? [a, cc, b, d] : [b, d, a, cc]; return u >= u0 && u <= u1 && v >= v0 && v <= v1 && (side < 0 ? v0 < R.at : v1 > R.at); })) continue;
+          const t = R.tan[side < 0 ? 0 : 1], kv = side < 0 ? t : -t, C = X ? CZ : CX; // keeps: H - y + kv * (v - at) >= 0
+          const n = new T.Vector3(X ? 0 : kv, -1, X ? kv : 0), plane = new T.Plane(n, R.height - kv * R.at + kv * C);
+          plane.normalize(); planes.push(plane);
+        }
+        if (!planes.length || box.max.y <= Math.min(...[[box.min.x, box.min.z], [box.max.x, box.min.z], [box.min.x, box.max.z], [box.max.x, box.max.z]].map(([wx, wz]) => roofHeight(roofs, lvl, wx + CX, wz + CZ))) + 0.001) continue;
+        o.traverse(m => {
+          if (!m.isMesh) return;
+          const one = mt => { const k = mt.clone(); k.clippingPlanes = planes; k.clipShadows = true; return k; };
+          m.material = Array.isArray(m.material) ? m.material.map(one) : one(m.material); any = true;
+        });
+      }
+    }
+    if (any) this.renderer.localClippingEnabled = true;
+    this._preRoof = null;
   }
 
   _buildFurniture() {

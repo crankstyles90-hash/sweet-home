@@ -1294,3 +1294,20 @@ test('Charging card: the car from the side, drawn from its body style and colour
   assert.ok(near(roofHeight(Z, 0, 0.5, 0.5), 2.5), 'a dormer with a flat ceiling');
   console.log('roof ok');
 }
+
+// the editor's roof form: dormers and skylights by where they are along the ridge, and back to plan rectangles
+{
+  globalThis.HTMLElement ||= class {}; globalThis.customElements ||= { define() {}, get() {} };
+  const { roofForm, roofFromForm } = await import('../src/editor.js');
+  const rooms = [{ level: 1, rects: [[0, 0, 10, 8]] }];
+  const off = roofForm({ rooms }, rooms);
+  assert.equal(off.roof_on, false); assert.equal(off.roof_level, '1', 'a new roof goes over the top floor'); assert.equal(off.roof_at, 4, 'with its ridge in the middle');
+  assert.equal(roofFromForm(off, rooms), null);
+  const R = roofFromForm({ ...off, roof_on: true, roof_height: 4, roof_pitch_a: 45, roof_pitch_b: 45, roof_dormers: [{ from: 6, to: 2, side: 'a' }], roof_skylights: [{ from: 7, to: 8, side: 'b', low: 1, high: 2 }] }, rooms);
+  assert.deepEqual(R, { level: 1, ridge: 'x', at: 4, height: 4, pitch: 45, dormers: [[2, -1, 6, 4]], skylights: [[7, 6, 8, 7]] });
+  const back = roofForm({ rooms, roof: R }, rooms);
+  assert.deepEqual(back.roof_dormers, [{ from: 2, to: 6, side: 'a' }]); assert.deepEqual(back.roof_skylights, [{ from: 7, to: 8, side: 'b', low: 1, high: 2 }]);
+  const Z = roofFromForm({ ...back, roof_ridge: 'z', roof_at: 5, roof_dormers: [{ from: 1, to: 3, side: 'b', height: 2.6 }], roof_skylights: [] }, rooms);
+  assert.deepEqual(Z.dormers, [[5, 1, 11, 3, 2.6]], 'ridge top to bottom: along z, the sides are left and right');
+  console.log('roof form ok');
+}

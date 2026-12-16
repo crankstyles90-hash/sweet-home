@@ -23,6 +23,46 @@ const hasShape = r => !!(roomOutline(r) || arr(r.rects).length);
 // ready-made shapes for a room, fitted into its box (x0, z0, width, depth). A third number on a corner bends the edge
 // that starts there (metres it bows out of the room).
 const SHAPES = [['rect', 'Rectangle'], ['l', 'L shape'], ['t', 'T shape'], ['u', 'U shape'], ['cut', 'Cut corner'], ['bay', 'Bay window'], ['curve', 'Curved wall'], ['round', 'Round']];
+// `roof` (sloped ceilings) as the editor's form shows it: dormers and skylights by where they are along the ridge and on
+// which side of it (a: towards the top / left of the plan, b: the other side), skylights by the heights of their edges;
+// and back again, as plan rectangles (pure)
+export function roofForm(H, rooms) {
+  const R0 = Array.isArray(H.roof) ? H.roof[0] : H.roof, lv = rooms.map(r => Number(r.level) || 0), top = lv.length ? Math.max(...lv) : 0;
+  const box = roofBox(rooms, R0?.level ?? top), ridge = R0?.ridge === 'z' ? 'z' : 'x';
+  if (!R0 || typeof R0 !== 'object') return { roof_on: false, roof_level: String(top), roof_ridge: 'x', roof_at: +(((box[1] + box[3]) / 2) || 4).toFixed(2), roof_height: 4.5, roof_pitch_a: 45, roof_pitch_b: 45, roof_dormers: [], roof_skylights: [] };
+  const p = Array.isArray(R0.pitch) ? R0.pitch : [R0.pitch, R0.pitch], pa = Number(p[0]) || 45, pb = Number(p[1] ?? p[0]) || 45, at = Number(R0.at) || 0, Hh = Number(R0.height) || 4.5;
+  const X = ridge === 'x', uv = q => (X ? [q[0], q[2], q[1], q[3]] : [q[1], q[3], q[0], q[2]]), r2 = n => Math.round(n * 100) / 100;
+  const dormers = arr(R0.dormers).filter(Array.isArray).map(q => { const [u0, u1, v0, v1] = uv(q); return { from: r2(Math.min(u0, u1)), to: r2(Math.max(u0, u1)), side: Math.min(v0, v1) < at - 0.01 ? 'a' : 'b', ...(q[4] != null ? { height: Number(q[4]) } : {}) }; });
+  const skylights = arr(R0.skylights).filter(Array.isArray).map(q => {
+    const [u0, u1, v0, v1] = uv(q), a = Math.min(v0, v1) < at - 0.01, tan = Math.tan((a ? pa : pb) * Math.PI / 180), h = v => Hh - Math.abs(v - at) * tan;
+    return { from: r2(Math.min(u0, u1)), to: r2(Math.max(u0, u1)), side: a ? 'a' : 'b', low: r2(Math.min(h(v0), h(v1))), high: r2(Math.max(h(v0), h(v1))) };
+  });
+  return { roof_on: true, roof_level: String(Number(R0.level) || 0), roof_ridge: ridge, roof_at: at, roof_height: Hh, roof_pitch_a: pa, roof_pitch_b: pb, roof_dormers: dormers, roof_skylights: skylights };
+}
+function roofBox(rooms, level) {
+  const pts = rooms.filter(r => (Number(r.level) || 0) === level).flatMap(r => arr(r.rects).filter(Array.isArray).flatMap(q => [[q[0], q[1]], [q[2], q[3]]]));
+  if (!pts.length) return [0, 0, 10, 8];
+  const xs = pts.map(q => Number(q[0])), zs = pts.map(q => Number(q[1]));
+  return [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)];
+}
+export function roofFromForm(v, rooms) {
+  if (!v.roof_on) return null;
+  const level = Number(v.roof_level) || 0, X = v.roof_ridge !== 'z', at = Number(v.roof_at) || 0, Hh = Math.max(0.5, Number(v.roof_height) || 4.5);
+  const pa = Math.min(80, Math.max(5, Number(v.roof_pitch_a) || 45)), pb = Math.min(80, Math.max(5, Number(v.roof_pitch_b) || 45)), b = roofBox(rooms, level);
+  const [vmin, vmax] = X ? [b[1] - 1, b[3] + 1] : [b[0] - 1, b[2] + 1], r2 = n => Math.round(n * 100) / 100;
+  const rect = (u0, u1, v0, v1) => (X ? [u0, v0, u1, v1] : [v0, u0, v1, u1]).map(r2);
+  const num = n => n != null && n !== '' && isFinite(Number(n));
+  const dormers = arr(v.roof_dormers).filter(d => d && num(d.from) && num(d.to) && Number(d.to) !== Number(d.from)).map(d => {
+    const u0 = Math.min(+d.from, +d.to), u1 = Math.max(+d.from, +d.to), q = d.side === 'b' ? rect(u0, u1, at, vmax) : rect(u0, u1, vmin, at);
+    return num(d.height) && Number(d.height) > 0 ? [...q, Number(d.height)] : q;
+  });
+  const skylights = arr(v.roof_skylights).filter(d => d && num(d.from) && num(d.to) && num(d.low) && num(d.high) && Number(d.to) !== Number(d.from)).map(d => {
+    const s = d.side === 'b' ? 1 : -1, tan = Math.tan((s < 0 ? pa : pb) * Math.PI / 180), vAt = y => at + s * Math.max(0, (Hh - y) / tan);
+    const lo = Math.min(+d.low, +d.high), hi = Math.max(+d.low, +d.high), va = vAt(lo), vb = vAt(hi);
+    return rect(Math.min(+d.from, +d.to), Math.max(+d.from, +d.to), Math.min(va, vb), Math.max(va, vb));
+  });
+  return { level, ridge: X ? 'x' : 'z', at: r2(at), height: r2(Hh), pitch: pa === pb ? pa : [pa, pb], ...(dormers.length ? { dormers } : {}), ...(skylights.length ? { skylights } : {}) };
+}
 function shapePoints(kind, x0, z0, w, d) {
   const R = v => Math.round(v * 100) / 100, P = (u, v) => [R(x0 + u * w), R(z0 + v * d)];
   const c = Math.min(w, d);
@@ -2735,7 +2775,7 @@ class SweetHomeCardEditor extends HTMLElement {
         .finally(() => { this._usersBusy = false; if (this._step === 'look') this._render(); });
     }
     const data = { view_only: voMode, view_users: voMode === 'users' ? arr(C.view_only) : [], view_lock_tabs: arr(C.view_lock_tabs), view_lock_cards: arr(C.view_lock_cards), view_lock_entities: arr(C.view_lock_entities), view_allow_entities: arr(C.view_allow_entities), view_pin: C.view_pin != null ? String(C.view_pin) : '', view_pin_seconds: Number(C.view_pin_seconds) || 30, view_pin_close_seconds: Number(C.view_pin_close_seconds) || 15,
-      kiosk: kOn ? 'on' : '', kiosk_admins: K.admins, kiosk_others: K.others, kiosk_people: Object.keys(K.users), kiosk_people_hide: Object.values(K.users)[0] || 'both', kiosk_devices: K.devices.length ? K.devices : KIOSK_DEVICES, kiosk_entity: K.entity, kiosk_tile: K.tile, view_modes: arr(C.view_modes ?? VIEW_MODES), header_chips: arr(C.header_chips ?? HEADER_CHIPS), phone_badges: arr(C.phone_badges ?? PHONE_BADGES_DEFAULT), title: C.title || '', weather: C.weather || '', language: C.language || '', start_tab: C.start_tab || 'home', tab_labels: tabLabels(C.tab_labels), tab_badge: tabBadge(C.tab_badge), type: H.type === 'gltf' ? 'gltf' : 'floorplan', url: H.url || '', wall_height: H.wall_height ?? 1.35, auto_furniture: !!H.auto_furniture, hide_hint: C.hint === false, fit_view: C.fit_view === true, label_fade: C.label_fade === true, wall_fade: C.wall_fade === true, door_flash: C.door_flash !== false, room_backdrop: C.room_backdrop !== false, lights_switch: C.lights_switch === true, smart_icons: C.smart_icons !== false, height: Number(C.height) || 0, room: C.room || '', appearance: C.appearance || 'dark', theme: ['terracotta', 'winter', 'frieren'].includes(C.theme) ? C.theme : 'classic', christmas: xmasMode(C.christmas) || 'off' };
+      kiosk: kOn ? 'on' : '', kiosk_admins: K.admins, kiosk_others: K.others, kiosk_people: Object.keys(K.users), kiosk_people_hide: Object.values(K.users)[0] || 'both', kiosk_devices: K.devices.length ? K.devices : KIOSK_DEVICES, kiosk_entity: K.entity, kiosk_tile: K.tile, view_modes: arr(C.view_modes ?? VIEW_MODES), header_chips: arr(C.header_chips ?? HEADER_CHIPS), phone_badges: arr(C.phone_badges ?? PHONE_BADGES_DEFAULT), title: C.title || '', weather: C.weather || '', language: C.language || '', start_tab: C.start_tab || 'home', tab_labels: tabLabels(C.tab_labels), tab_badge: tabBadge(C.tab_badge), type: H.type === 'gltf' ? 'gltf' : 'floorplan', url: H.url || '', wall_height: H.wall_height ?? 1.35, auto_furniture: !!H.auto_furniture, hide_hint: C.hint === false, fit_view: C.fit_view === true, label_fade: C.label_fade === true, wall_fade: C.wall_fade === true, ...roofForm(H, arr(H.rooms)), door_flash: C.door_flash !== false, room_backdrop: C.room_backdrop !== false, lights_switch: C.lights_switch === true, smart_icons: C.smart_icons !== false, height: Number(C.height) || 0, room: C.room || '', appearance: C.appearance || 'dark', theme: ['terracotta', 'winter', 'frieren'].includes(C.theme) ? C.theme : 'classic', christmas: xmasMode(C.christmas) || 'off' };
     for (const d of ['phone', 'tablet', 'pc']) { // My view (saved on the card: edit mode → 📷 → Save what I see) shows as the fourth choice
       const mv = myViewOk(C.my_view?.[d]) || (angleOk(C.default_angle?.[d]) ? myViewOk({ view: '3d', floor: C.default_floor?.[d], angle: C.default_angle[d] }) : null);
       data['my_' + d] = mv; data['view_' + d] = mv ? 'mine' : C.default_view?.[d] || 'auto'; data['floor_' + d] = C.default_floor?.[d] != null ? String(C.default_floor[d]) : 'auto'; }
@@ -2764,6 +2804,26 @@ class SweetHomeCardEditor extends HTMLElement {
       // room labels that overlap a more important one fade back (off: every label as it is)
       { name: 'label_fade', selector: { boolean: {} } },
       { name: 'wall_fade', selector: { boolean: {} } },
+      // `roof`: sloped ceilings over one floor (an attic flat), with dormers and skylights
+      ...(data.type === 'gltf' ? [] : [{ name: 'roof_on', selector: { boolean: {} } }, ...(data.roof_on ? [
+        { name: 'roof_level', selector: { select: { mode: 'dropdown', options: [...new Set(arr(H.rooms).map(r => Number(r.level) || 0))].sort((a, b) => a - b).map(l => ({ value: String(l), label: String(arr(H.levels).find(x => Number(x.level) === l)?.name || t('Floor {0}', l)) })) } } },
+        { name: 'roof_ridge', seg: [['x', 'Left to right in the plan'], ['z', 'Top to bottom in the plan']] },
+        { name: 'roof_at', selector: { number: { min: -50, max: 100, step: 0.01, unit_of_measurement: 'm', mode: 'box' } } },
+        { name: 'roof_height', selector: { number: { min: 0.5, max: 15, step: 0.01, unit_of_measurement: 'm', mode: 'box' } } },
+        { name: 'roof_pitch_a', selector: { number: { min: 5, max: 80, step: 1, unit_of_measurement: '°', mode: 'slider' } } },
+        { name: 'roof_pitch_b', selector: { number: { min: 5, max: 80, step: 1, unit_of_measurement: '°', mode: 'slider' } } },
+        { name: 'roof_dormers', selector: { object: { multiple: true, label_field: 'from', fields: {
+          from: { label: t('From (m, along the ridge)'), required: true, selector: { number: { step: 0.01, mode: 'box', unit_of_measurement: 'm' } } },
+          to: { label: t('To (m, along the ridge)'), required: true, selector: { number: { step: 0.01, mode: 'box', unit_of_measurement: 'm' } } },
+          side: { label: t('Side of the roof'), required: true, selector: { select: { mode: 'dropdown', options: [{ value: 'a', label: t(data.roof_ridge === 'z' ? 'Left in the plan (side A)' : 'Top of the plan (side A)') }, { value: 'b', label: t(data.roof_ridge === 'z' ? 'Right in the plan (side B)' : 'Bottom of the plan (side B)') }] } } },
+          height: { label: t('Its flat ceiling, above the floor (empty: no slope at all there)'), selector: { number: { min: 0.5, max: 10, step: 0.01, mode: 'box', unit_of_measurement: 'm' } } } } } } },
+        { name: 'roof_skylights', selector: { object: { multiple: true, label_field: 'from', fields: {
+          from: { label: t('From (m, along the ridge)'), required: true, selector: { number: { step: 0.01, mode: 'box', unit_of_measurement: 'm' } } },
+          to: { label: t('To (m, along the ridge)'), required: true, selector: { number: { step: 0.01, mode: 'box', unit_of_measurement: 'm' } } },
+          side: { label: t('Side of the roof'), required: true, selector: { select: { mode: 'dropdown', options: [{ value: 'a', label: t(data.roof_ridge === 'z' ? 'Left in the plan (side A)' : 'Top of the plan (side A)') }, { value: 'b', label: t(data.roof_ridge === 'z' ? 'Right in the plan (side B)' : 'Bottom of the plan (side B)') }] } } },
+          low: { label: t('Lower edge, above the floor'), required: true, selector: { number: { min: 0, max: 10, step: 0.01, mode: 'box', unit_of_measurement: 'm' } } },
+          high: { label: t('Upper edge, above the floor'), required: true, selector: { number: { min: 0, max: 10, step: 0.01, mode: 'box', unit_of_measurement: 'm' } } } } } } },
+      ] : [])]),
       // an open door pulses red (off: open doors only show open)
       { name: 'door_flash', selector: { boolean: {} } },
       // the 3D view's mode buttons; it opens on the first one of them
@@ -2809,6 +2869,11 @@ class SweetHomeCardEditor extends HTMLElement {
       if (v.fit_view) C.fit_view = true; else delete C.fit_view;
       if (v.label_fade) C.label_fade = true; else delete C.label_fade;
       if (v.wall_fade) C.wall_fade = true; else delete C.wall_fade;
+      { // `roof`: the first roof is the one the form shows; more roofs (other floors) set in YAML stay
+        const was = !!H.roof, rest = Array.isArray(H.roof) ? H.roof.slice(1) : [], R = roofFromForm({ ...v, roof_level: v.roof_level ?? data.roof_level }, arr(H.rooms));
+        if (R) H.roof = rest.length ? [R, ...rest] : R; else if (rest.length) H.roof = rest.length === 1 ? rest[0] : rest; else delete H.roof;
+        if (was !== !!R) { this._emit(); this._render(); return; } // the roof's own fields come and go with it
+      }
       if (v.door_flash === false) C.door_flash = false; else delete C.door_flash;
       if (v.lights_switch === true) C.lights_switch = true; else delete C.lights_switch;
       if (!this.solo) { if (v.room_backdrop === false) C.room_backdrop = false; else delete C.room_backdrop; } // off = no blur behind a room on phones; a tap switches rooms
@@ -2861,7 +2926,7 @@ class SweetHomeCardEditor extends HTMLElement {
       this._emit(typing);
       if (was !== H.type) this._render();
     };
-    const labels = { type: 'The 3D house comes from', appearance: 'Appearance', theme: 'Theme', language: 'Language', christmas: 'Christmas decorations', tab_labels: 'Tab bar labels', tab_badge: 'Tab counters', height: 'Height of the 3D view (empty: 420 px; in a sections view, the card’s size is used)', room: 'Zoom on one room (its floor buttons are hidden; closing its pop-up comes back to it)', url: '3D file URL (e.g. /local/home.glb)', wall_height: 'Wall height', auto_furniture: 'Add furniture automatically to rooms without their own (bedrooms, kitchen, living room…)', fit_view: 'Fill the window: zoom the 3D view so the floor shown fills it (the house is turned to match the window’s shape, in the 3D view and the floor plan alike). Off: the whole plan, north up, as before', door_flash: 'Open doors flash red: a door whose sensor says it is open pulses red in 3D. Off: open doors are only shown open', label_fade: 'Fade crowded room labels: a label that overlaps a more important one (the selected room, motion, lights on, a bigger room) fades back; hover or tap brings it up. Off: every label as it is', wall_fade: 'See-through walls: the outer walls turned towards you fade, so you look into the rooms from any side; they come back as you turn the view. Off: every wall as it is', header_chips: 'Header chips', view_modes: 'Modes on the 3D view', phone_badges: 'Phones: room labels show while', view_only: 'View only (look, don’t control)', view_users: 'People who only view', view_allow: 'They can still control', view_lock_tabs: 'Lock whole tabs', view_lock_cards: 'Lock whole cards', view_lock_entities: 'Always locked devices (on every tab and card)', view_allow_entities: 'Always allowed devices (even in a locked tab or card)', view_pin: 'PIN to unlock the locked controls (digits; empty: no unlocking)', view_pin_seconds: 'Stays unlocked for (seconds after the last tap)', view_pin_close_seconds: 'The PIN pad closes after (seconds without a key)', kiosk: 'Kiosk mode', kiosk_admins: 'For admins', kiosk_others: 'For everyone else', kiosk_people: 'People with their own setting', kiosk_people_hide: 'For them', kiosk_devices: 'Only on', kiosk_entity: 'Only while this is on (empty: always)', kiosk_tile: 'Show this switch in the Modes card (admins only): one tap turns kiosk mode off', hide_hint: 'Hide the “tap a room” tip', room_backdrop: 'Phones: blur the 3D view behind an open room (a tap outside closes it). Off: tap another room to switch to it', lights_switch: 'All on / All off switch in room pop-ups (rooms with 2 or more lights). To hide it in one room: on the dashboard, tap Edit, open the room, then the eye by Lights', smart_icons: 'Automatic icons: pick icons from names (a fan, a heater, a guest mode…). Off: the icons set in Home Assistant', view_phone: 'Start view on phones', view_tablet: 'Start view on tablets', view_pc: 'Start view on computers', floor_phone: 'Start floor on phones', floor_tablet: 'Start floor on tablets', floor_pc: 'Start floor on computers' };
+    const labels = { type: 'The 3D house comes from', appearance: 'Appearance', theme: 'Theme', language: 'Language', christmas: 'Christmas decorations', tab_labels: 'Tab bar labels', tab_badge: 'Tab counters', height: 'Height of the 3D view (empty: 420 px; in a sections view, the card’s size is used)', room: 'Zoom on one room (its floor buttons are hidden; closing its pop-up comes back to it)', url: '3D file URL (e.g. /local/home.glb)', wall_height: 'Wall height', auto_furniture: 'Add furniture automatically to rooms without their own (bedrooms, kitchen, living room…)', fit_view: 'Fill the window: zoom the 3D view so the floor shown fills it (the house is turned to match the window’s shape, in the 3D view and the floor plan alike). Off: the whole plan, north up, as before', door_flash: 'Open doors flash red: a door whose sensor says it is open pulses red in 3D. Off: open doors are only shown open', label_fade: 'Fade crowded room labels: a label that overlaps a more important one (the selected room, motion, lights on, a bigger room) fades back; hover or tap brings it up. Off: every label as it is', roof_on: 'Sloped ceilings (a roof over one floor, for an attic flat): the walls, furniture and LED strips there are cut along the slopes', roof_level: 'Floor under the roof', roof_ridge: 'The ridge runs', roof_at: 'Where the ridge is: from the top (or left) of the plan, in m, as for the rooms’ corners', roof_height: 'Height of the ridge above that floor (the inside of the roof)', roof_pitch_a: 'Pitch on side A (top / left of the plan)', roof_pitch_b: 'Pitch on side B (bottom / right of the plan)', roof_dormers: 'Dormers: where the roof is raised (no slope there), from where to where along the ridge, and on which side', roof_skylights: 'Skylights: windows in the slope, from where to where along the ridge, and the heights of their lower and upper edges', wall_fade: 'See-through walls: the outer walls turned towards you fade, so you look into the rooms from any side; they come back as you turn the view. Off: every wall as it is', header_chips: 'Header chips', view_modes: 'Modes on the 3D view', phone_badges: 'Phones: room labels show while', view_only: 'View only (look, don’t control)', view_users: 'People who only view', view_allow: 'They can still control', view_lock_tabs: 'Lock whole tabs', view_lock_cards: 'Lock whole cards', view_lock_entities: 'Always locked devices (on every tab and card)', view_allow_entities: 'Always allowed devices (even in a locked tab or card)', view_pin: 'PIN to unlock the locked controls (digits; empty: no unlocking)', view_pin_seconds: 'Stays unlocked for (seconds after the last tap)', view_pin_close_seconds: 'The PIN pad closes after (seconds without a key)', kiosk: 'Kiosk mode', kiosk_admins: 'For admins', kiosk_others: 'For everyone else', kiosk_people: 'People with their own setting', kiosk_people_hide: 'For them', kiosk_devices: 'Only on', kiosk_entity: 'Only while this is on (empty: always)', kiosk_tile: 'Show this switch in the Modes card (admins only): one tap turns kiosk mode off', hide_hint: 'Hide the “tap a room” tip', room_backdrop: 'Phones: blur the 3D view behind an open room (a tap outside closes it). Off: tap another room to switch to it', lights_switch: 'All on / All off switch in room pop-ups (rooms with 2 or more lights). To hide it in one room: on the dashboard, tap Edit, open the room, then the eye by Lights', smart_icons: 'Automatic icons: pick icons from names (a fan, a heater, a guest mode…). Off: the icons set in Home Assistant', view_phone: 'Start view on phones', view_tablet: 'Start view on tablets', view_pc: 'Start view on computers', floor_phone: 'Start floor on phones', floor_tablet: 'Start floor on tablets', floor_pc: 'Start floor on computers' };
     const parts = this._lookSections(body, all, data, apply, labels, { voMode, kOn, floors });
     { const h = document.createElement('div'); h.className = 'sh-hint'; parts.house.appendChild(h); h.textContent = t('To set My view: on the dashboard, tap Edit, set up the 3D view the way you want it (floor plan or 3D, floor, angle and zoom), then tap the camera button in its header and Save what I see. Only this phone (or tablet, computer) or all of them.'); }
     if (kOn) { // kiosk mode, in one panel: a warning when admins lose the bars too, the ways back, then who decides
@@ -2926,7 +2991,7 @@ class SweetHomeCardEditor extends HTMLElement {
     const C = this._config, open = (this._lookOpen ||= new Set(['general']));
     const sec = name => ({ title: 'general', weather: 'general', language: 'general', christmas: 'general', appearance: 'general', theme: 'general', height: 'general', room: 'general',
       start_tab: 'tabs', tab_labels: 'tabs', tab_badge: 'tabs', header_chips: 'tabs', hide_hint: 'advanced', smart_icons: 'advanced' })[name]
-      || (/^(view_only|view_users|view_allow|view_lock|view_pin|kiosk)/.test(name) ? 'access' : 'house');
+      || (/^(view_only|view_users|view_allow|view_lock|view_pin|kiosk)/.test(name) ? 'access' : /^roof_/.test(name) ? 'roof' : 'house');
     const own = x => (x.type === 'grid' ? x.schema.map(y => y.name) : [x.name]);
     const LANG = { '': 'Home Assistant’s language', en: 'English', fr: 'Français', ar: 'العربية' }, LOOK = { dark: 'Dark', light: 'Light', auto: 'Follows Home Assistant' };
     let renamed = Object.keys(C.names || {}).length; for (const r of this._rooms) renamed += Object.keys({ ...(r.light_names || {}), ...(r.names || {}) }).length;
@@ -2935,6 +3000,7 @@ class SweetHomeCardEditor extends HTMLElement {
       ['general', 'General', 'mdi:card-text-outline', [data.title || t('My Home'), t(LANG[data.language] || data.language), ...(this.solo ? [] : [t(LOOK[data.appearance] || 'Dark'), ...(data.theme === 'terracotta' ? [t('Terracotta')] : data.theme === 'winter' ? [t('Winter')] : data.theme === 'frieren' ? [t('Frieren')] : [])])]],
       ['tabs', 'Header & tab bar', 'mdi:tab', [t('Opens on {0}', t(tabName)), t('{0} header chips', arr(data.header_chips).length)]],
       ['house', '3D house', 'mdi:cube-outline', [data.type === 'gltf' ? t('3D file') : t('Walls {0} m', data.wall_height ?? 1.35), t('{0} view modes', arr(data.view_modes).length)]],
+      ...(data.type === 'gltf' ? [] : [['roof', 'Roof & sloped ceilings', 'mdi:home-roof', data.roof_on ? [t('Ridge {0} m high', data.roof_height), t('Pitch {0}°', data.roof_pitch_a === data.roof_pitch_b ? data.roof_pitch_a : `${data.roof_pitch_a} / ${data.roof_pitch_b}`), t('{0} dormers', arr(data.roof_dormers).length)] : [t('Flat (no sloped ceilings)')]]]),
       ['access', 'Access', 'mdi:account-lock-outline', [t('View only: {0}', t(voMode ? 'On' : 'Off')), ...(voMode ? [[[data.view_lock_tabs, '{0} tabs locked'], [data.view_lock_cards, '{0} cards locked'], [data.view_lock_entities, '{0} devices locked']].filter(([l]) => arr(l).length).map(([l, w]) => t(w, arr(l).length))] : []).flat(), t('Kiosk mode: {0}', t(kOn ? 'On' : 'Off'))]],
       ['names', 'Names on this dashboard', 'mdi:rename-outline', [renamed ? t('{0} renamed', renamed) : t('No names yet.')]],
       ['advanced', 'Advanced', 'mdi:tune-variant', [this.solo ? t('Icons and tips') : t('Icons, tips and Home Assistant Repairs')]],
