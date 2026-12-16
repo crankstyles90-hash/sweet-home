@@ -95,6 +95,8 @@ export class HouseScene {
   hold(v) { v = !!v; if (v === !!this.held) return; this.held = v; if (!v) { this.__dirty = true; this._wake?.(); } }
 
   w(x, z) { return [x - CX, z - CZ]; }
+  // the roofs (`roof`): sloped ceilings that cut the walls and the light along them
+  _roofs() { return (this.roofs ||= roofsOf(this.card?._config?.house?.roof)); }
   // the group of the floor that is being built (`_cl`)
   _at() {
     const l = this._cl ?? 0; let g = this.lv[l];
@@ -616,12 +618,34 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
         const a = ra <= lo + 0.01 ? ra + i : ra, b = rb >= hi - 0.01 ? rb - i : rb, len = b - a; if (len < 0.08) continue;
         const mid = (a + b) / 2;
         const lx = sd === 'w' ? x1 + i + 0.02 : sd === 'e' ? x2 - i - 0.02 : mid, lz = sd === 'n' ? z1 + i + 0.02 : sd === 's' ? z2 - i - 0.02 : mid;
-        const [wx, wz] = this.w(lx, lz), rotY = { n: 0, s: Math.PI, w: Math.PI / 2, e: -Math.PI / 2 }[sd];
-        const wash = new T.Mesh(new T.PlaneGeometry(len, WALL_H - 0.18), new T.MeshBasicMaterial({ map: this._grad('v'), color: col.clone(), transparent: true, opacity: 0, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide }));
-        wash.position.set(wx, (WALL_H - 0.18) / 2, wz); wash.rotation.y = rotY; this._at().add(wash); washes.push(wash);
-        const ribbon = new T.Mesh(new T.PlaneGeometry(horiz ? len : 0.36, horiz ? 0.36 : len), new T.MeshBasicMaterial({ map: this._grad(horiz ? 'h' : 'w'), color: col.clone(), transparent: true, opacity: 0, depthWrite: false, blending: T.AdditiveBlending }));
-        const [rx, rz] = this.w(sd === 'w' ? x1 + i + 0.2 : sd === 'e' ? x2 - i - 0.2 : lx, sd === 'n' ? z1 + i + 0.2 : sd === 's' ? z2 - i - 0.2 : lz);
-        ribbon.rotation.x = -Math.PI / 2; ribbon.position.set(rx, WALL_H - 0.14, rz); this._at().add(ribbon); ribbons.push(ribbon);
+        const rotY = { n: 0, s: Math.PI, w: Math.PI / 2, e: -Math.PI / 2 }[sd];
+        // under a sloped ceiling (`roof`) the strip runs at the top of the lower wall: a wall that crosses the slope is
+        // lit in short pieces, each as high as the ceiling over it, and the slope above a knee wall gets the glow too
+        const lvl = this._cl ?? 0, roofs = this._roofs().filter(q => q.level === lvl), ceil = (px, pz) => Math.min(WALL_H, roofHeight(roofs, lvl, px, pz));
+        const pt = v => (horiz ? [v, lz] : [lx, v]), hA = ceil(...pt(a)), hB = ceil(...pt(b)), hM = ceil(...pt(mid));
+        const steps = !roofs.length || (Math.abs(hA - hB) < 0.01 && Math.abs(hA - hM) < 0.01) ? 1 : Math.ceil(len / 0.25);
+        for (let k = 0; k < steps; k++) {
+          const pa = a + len * k / steps, pb = a + len * (k + 1) / steps, pm = (pa + pb) / 2, pl = pb - pa, H = ceil(...pt(pm)); if (H < 0.35) continue;
+          const [wx, wz] = this.w(...pt(pm));
+          const wash = new T.Mesh(new T.PlaneGeometry(pl + (steps > 1 ? 0.01 : 0), H - 0.18), new T.MeshBasicMaterial({ map: this._grad('v'), color: col.clone(), transparent: true, opacity: 0, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide }));
+          wash.position.set(wx, (H - 0.18) / 2, wz); wash.rotation.y = rotY; this._at().add(wash); washes.push(wash);
+          const ribbon = new T.Mesh(new T.PlaneGeometry(horiz ? pl : 0.36, horiz ? 0.36 : pl), new T.MeshBasicMaterial({ map: this._grad(horiz ? 'h' : 'w'), color: col.clone(), transparent: true, opacity: 0, depthWrite: false, blending: T.AdditiveBlending }));
+          const [rx, rz] = this.w(sd === 'w' ? x1 + i + 0.2 : sd === 'e' ? x2 - i - 0.2 : pt(pm)[0], sd === 'n' ? z1 + i + 0.2 : sd === 's' ? z2 - i - 0.2 : pt(pm)[1]);
+          ribbon.rotation.x = -Math.PI / 2; ribbon.position.set(rx, H - 0.14, rz); this._at().add(ribbon); ribbons.push(ribbon);
+        }
+        const Rf = roofs.find(q => (q.ridge === 'x') === horiz);
+        if (Rf && steps === 1 && hM < WALL_H - 0.05 && hM >= 0.35) { // the light washing up the slope from the strip, fading as it rises
+          const side = (horiz ? lz : lx) < Rf.at ? -1 : 1, tan = Rf.tan[side < 0 ? 0 : 1], v0 = horiz ? lz : lx, [vlo, vhi] = horiz ? [z1, z2] : [x1, x2];
+          const v1 = Math.min(vhi, Math.max(vlo, Rf.at + side * Math.max(0, (Rf.height - WALL_H) / tan)));
+          if (Math.abs(v1 - v0) > 0.1) {
+            const P = (u, v, y) => { const [px, pz] = this.w(...(horiz ? [u, v] : [v, u])); return [px, y - 0.03, pz]; };
+            const g = new T.BufferGeometry();
+            g.setAttribute('position', new T.Float32BufferAttribute([...P(a, v0, hM), ...P(b, v0, hM), ...P(b, v1, Math.min(WALL_H, hM + Math.abs(v1 - v0) * tan)), ...P(a, v1, Math.min(WALL_H, hM + Math.abs(v1 - v0) * tan))], 3));
+            g.setAttribute('uv', new T.Float32BufferAttribute([0, 1, 1, 1, 1, 0, 0, 0], 2)); g.setIndex([0, 1, 2, 0, 2, 3]);
+            const up = new T.Mesh(g, new T.MeshBasicMaterial({ map: this._grad('v'), color: col.clone(), transparent: true, opacity: 0, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide }));
+            this._at().add(up); washes.push(up);
+          }
+        }
       }
     });
     const spl = this._rl(R.r.id, col, span * 1.1, 1.2); spl.position.set(at[0], WALL_H - 0.3, at[1]); this._at().add(spl);
@@ -693,7 +717,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     };
     // under a `roof` a wall piece is cut along the sloped ceiling: `band` draws it from `lo` up to `hi` (both above the
     // floor), lowered to the ceiling wherever that is lower, as one extruded outline (a wall under the ridge gets its peak)
-    const roofs = this.roofs = roofsOf(this.card?._config?.house?.roof);
+    const roofs = this._roofs();
     const band = (mat, x1, z1, x2, z2, lo, hi, thick, cast = true, over = thick) => {
       const l = this._cl ?? 0, len = Math.hypot(x2 - x1, z2 - z1);
       if (!roofs.some(R => R.level === l) || len < 0.01) return hi > lo ? add(mat, x1, z1, x2, z2, lo, hi - lo, thick, cast, over) : null;
@@ -805,7 +829,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
   // `roof`: the sloped ceilings, from the top of the knee wall up to where the walls are cut (the wall height), as light
   // see-through panes, with skylights as glass in them. The walls under them are cut along them in _buildWalls.
   _buildRoof() {
-    const T = this.T, roofs = this.roofs || []; if (!roofs.length) return;
+    const T = this.T, roofs = this._roofs(); if (!roofs.length) return;
     const fade = this.card?._config?.wall_fade === true;
     for (const R of roofs) {
       const rs = ROOMS.filter(r => r.level === R.level); if (!rs.length) continue;
