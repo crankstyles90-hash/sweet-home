@@ -2902,7 +2902,7 @@ try {
       out.pSearch = [...editor.querySelectorAll('section.sh-tg')].filter(g => !g.hidden).map(g => g.dataset.tab).join() === 'system';
       sp.value = ''; sp.dispatchEvent(new Event('input'));
       editor._step = 'look'; editor._render(); await wait(50);
-      out.secs = [...editor.querySelectorAll('details.sh-sec')].map(d => d.dataset.sec).join() === 'general,tabs,house,access,names,advanced';
+      out.secs = [...editor.querySelectorAll('details.sh-sec')].map(d => d.dataset.sec).join() === 'general,tabs,house,roof,access,names,advanced';
       const f = n => editor.querySelector(`details.sh-sec ha-form [name=${n}]`);
       const ti = f('title'); ti.value = 'Section test'; ti.dispatchEvent(new Event('change'));
       const wh = f('wall_height'); wh.value = '2'; wh.dispatchEvent(new Event('change'));
@@ -2917,6 +2917,28 @@ try {
       editor._emit(); editor._render();
       return Object.values(out).every(Boolean) || JSON.stringify(out);
     }); check('editor: panels grouped by tab (move a tab, badges, search); Look in sections (changes in two keep both, search, no match)', r === true, r); }
+  { const r = await p.evaluate(async () => {
+      // Look → Roof & sloped ceilings: on adds a roof over the top floor (its fields show), the numbers and dormers are
+      // saved as the roof's config, another change keeps them, off removes it
+      const C = editor._config, keep = JSON.stringify(C.house.roof ?? null), out = {}, wait = ms => new Promise(r => setTimeout(r, ms));
+      editor._step = 'look'; editor._lookOpen = new Set(['roof']); editor._render(); await wait(50);
+      const f = n => editor.querySelector(`details.sh-sec ha-form [name=${n}]`);
+      out.section = !!f('roof_on')?.closest('details.sh-sec[data-sec=roof]') && !f('roof_at');
+      const on = f('roof_on'); on.checked = true; on.dispatchEvent(new Event('change')); await wait(50);
+      out.on = !!editor._config.house.roof && !!f('roof_at') && !!f('roof_dormers');
+      const set = (n, v) => { const i = f(n); i.value = v; i.dispatchEvent(new Event('change')); };
+      set('roof_at', '3'); set('roof_height', '4'); set('roof_pitch_b', '60');
+      const R = editor._config.house.roof; out.nums = R.at === 3 && R.height === 4 && JSON.stringify(R.pitch) === '[45,60]';
+      const form = f('roof_dormers').closest('ha-form');
+      form.dispatchEvent(new CustomEvent('value-changed', { detail: { value: { ...form.data, roof_dormers: [{ from: 1, to: 2.5, side: 'a' }] } } })); await wait(20);
+      out.dormer = JSON.stringify(editor._config.house.roof.dormers?.[0]?.slice(0, 1)) === '[1]' && editor._config.house.roof.dormers[0][3] === 3;
+      editor._render(); await wait(50); set('roof_height', '4.2');
+      out.kept = editor._config.house.roof.height === 4.2 && editor._config.house.roof.dormers?.length === 1;
+      const off = f('roof_on'); off.checked = false; off.dispatchEvent(new Event('change')); await wait(50);
+      out.off = !('roof' in editor._config.house) && !f('roof_at');
+      if (keep !== 'null') C.house.roof = JSON.parse(keep); editor._lookOpen = null; editor._emit(); editor._render();
+      return Object.values(out).every(Boolean) || JSON.stringify(out);
+    }); check('editor: Roof & sloped ceilings (on, numbers, a dormer, kept by other changes, off)', r === true, r); }
   { const r = await p.evaluate(async () => {
       // Look → View only: who, the locks (the older allowed kinds removed on opening), the PIN (digits only) and its times; defaults not stored
       const f = n => editor.querySelector(`ha-form [name=${n}], [data-seg=${n}], [data-chips=${n}]`), put = (n, v) => { // a field, a row of buttons or of chips
