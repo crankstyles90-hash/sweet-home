@@ -1445,6 +1445,8 @@ export function buildModel(cfg = {}, hass) {
   return {
     E, rooms, walls, doors, doorInfo, furniture, badges, levels,
     plan: { W, D, CX: W / 2, CZ: D / 2 },
+    // `roof`: in the plan's coordinates, shifted like everything else (the plan starts at 0, 0)
+    roofs: roofsOf(house.roof).map(R => ({ ...R, at: R.at - (R.ridge === 'x' ? oz : ox), dormers: R.dormers.map(([a, b, c, d, ...h]) => [sx(a), sz(b), sx(c), sz(d), ...h]), skylights: R.skylights.map(([a, b, c, d]) => [sx(a), sz(b), sx(c), sz(d)]) })),
     wallH: num(house.wall_height, 1.35),
     title: cfg.title || 'My Home', auto, has, hasMS,
     gltf: house.type === 'gltf' ? { url: house.url, scale: num(house.scale, 1), rotation: num(house.rotation, 0), offset: house.offset || [0, 0, 0], rooms: house.mesh_rooms || {} } : null,

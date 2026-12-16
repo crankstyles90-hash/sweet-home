@@ -1,6 +1,6 @@
 // Sweet Home — the Three.js scene: the house in 3D (walls, rooms, furniture, lights, doors, labels, camera)
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { toColor, lineOf, inPoly, roofsOf, roofHeight, polyArea, zoneWalls, zonePoint, spotLayout, lightRegions } from './model.js';
+import { toColor, lineOf, inPoly, roofHeight, polyArea, zoneWalls, zonePoint, spotLayout, lightRegions } from './model.js';
 import { t as tr } from './i18n.js';
 import { plantParts } from './plants.js';
 import { outerWalls, bulbsAlong, treeSpot, BULB_COLORS } from './christmas.js';
@@ -96,7 +96,7 @@ export class HouseScene {
 
   w(x, z) { return [x - CX, z - CZ]; }
   // the roofs (`roof`): sloped ceilings that cut the walls and the light along them
-  _roofs() { return (this.roofs ||= roofsOf(this.card?._config?.house?.roof)); }
+  _roofs() { return (this.roofs ||= MODEL.roofs || []); }
   // the group of the floor that is being built (`_cl`)
   _at() {
     const l = this._cl ?? 0; let g = this.lv[l];

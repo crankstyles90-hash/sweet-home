@@ -41,6 +41,13 @@ test('roles by domain and device class', () => {
   assert.equal(roleOf(R, 'switch.outlet'), 'plugs');
   assert.equal(roleOf(R, 'cover.blinds'), 'entities');
 });
+test('roof: shifted with the plan (a garage left of the house moves both)', () => {
+  const m = buildModel({ house: { rooms: [{ name: 'Garage', rects: [[-10, 0, -1, 5]] }, { name: 'Attic', level: 1, rects: [[0, 0, 12, 9]] }],
+    roof: { level: 1, ridge: 'x', at: 5, height: 4, pitch: 45, dormers: [[3, 0, 10, 3]], skylights: [[1, 6, 2, 7]] } } }, hass);
+  const [R] = m.roofs;
+  assert.equal(R.at, 5, 'the ridge runs along x: its z does not move');
+  assert.deepEqual(R.dormers, [[13, 0, 20, 3]]); assert.deepEqual(R.skylights, [[11, 6, 12, 7]]);
+});
 test('HA floors become levels', () => {
   assert.deepEqual(floorLevels(registry(hass)), { g: 0, up: 1 });
   const m = buildModel({}, hass);
