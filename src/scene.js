@@ -1026,7 +1026,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
             { // its roller shutter (`covers`): slats coming down from the top, just outside the glass
               const sm = mat(P, { color: 0x6d5846, roughness: 0.7, map: slatTex }), shm = boxAt(P, sm, inX + nx * 0.05, inZ + nz * 0.05, 0, w, 1, 0.025, rot); shm.visible = false;
               const yTop = y0 + o.y1, hh = o.y1 - o.y0;
-              (this.exOps ||= []).push({ kind: 'win', lv: o.lv, at: [cx, cz], set: closed => { const h2 = Math.max(0.001, closed * hh); shm.scale.y = h2; shm.position.y = yTop - h2 / 2; shm.visible = closed > 0.01; }, closed: 0, open: 0, tc: 0, to: 0 });
+              (this.exOps ||= []).push({ kind: 'win', lv: o.lv, at: [cx, cz], hit: [g, shm], set: closed => { const h2 = Math.max(0.001, closed * hh); shm.scale.y = h2; shm.position.y = yTop - h2 / 2; shm.visible = closed > 0.01; }, closed: 0, open: 0, tc: 0, to: 0 });
             }
           } else {
             const leaf = o.garage ? mat(P, { color: 0xffffff, roughness: 0.8, map: tex(32, 64, (g2, W2, H2) => { g2.fillStyle = '#c08550'; g2.fillRect(0, 0, W2, H2); g2.fillStyle = '#9a6538'; for (let i = 0; i < W2; i += 4) g2.fillRect(i, 0, 1, H2); }, Math.max(1, Math.round(w * 3)), 1) }) : wood;
@@ -1101,7 +1101,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
           const p2 = gl.geometry.attributes.position.array, r2 = [at(0, 0, 0.15), at(0, 1, 0.15), at(1, 1, 0.15 + 0.22 * open), at(1, 0, 0.15 + 0.22 * open)];
           [0, 1, 2, 0, 2, 3].forEach((k, i) => p2.set(r2[k], i * 3)); gl.geometry.attributes.position.needsUpdate = true; gl.geometry.computeVertexNormals();
         };
-        (this.exOps ||= []).push({ kind: 'sky', lv: R.level, at: [(a + c) / 2, (bb + d) / 2], set, closed: 0, open: 0, tc: 0, to: 0 });
+        (this.exOps ||= []).push({ kind: 'sky', lv: R.level, at: [(a + c) / 2, (bb + d) / 2], hit: [gl, sh], set, closed: 0, open: 0, tc: 0, to: 0 });
         const room = roomAt(R.level, (a + c) / 2, (bb + d) / 2); if (room) this.exWins.push({ m: glass, room });
       }
       // a module's length runs down the slope: across the plan it is shorter (by the slope's cosine); on a dormer's flat top it isn't
@@ -1132,6 +1132,8 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
       for (const O of this.exOps || []) { if (cv.level != null && O.lv !== cv.level) continue; if ((cv.kind === 'window') !== (O.kind === 'sky') && cv.kind === 'window') continue; const dd = Math.hypot(O.at[0] - cv.at[0], O.at[1] - cv.at[1]); if (dd < bd) { bd = dd; best = O; } }
       if (best) this.exCov.push({ ...cv, O: best });
     }
+    // tapping a window outside works its shutter (a roof window without one: the window itself)
+    for (const C of this.exCov) for (const m of C.O.hit || []) if (C.kind !== 'window' || !m.userData.cover) m.userData.cover = C.entity;
     // `cameras`: a camera on its bracket (or a doorbell by the door); tap it outside for its picture
     this.exCams = [];
     for (const cm of MODEL.cameras || []) {
@@ -1187,6 +1189,12 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
       this.exCams.push(g); this._tag(g, pr.name || '', 'out', 1.25);
     }
     for (const g of this.exCams) if (g.userData.tagName) this._tag(g, g.userData.tagName, 'out', 0.35);
+    // a doorbell that rings (`ring`): a blue ring round it that pulses while it rings
+    this.exRing = null;
+    for (const g of this.exCams) { const cm = (MODEL.cameras || []).find(c2 => c2.entity === g.children[0]?.userData.cam && c2.ring); if (!cm) continue;
+      const rm = new T.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide }), ring = new T.Mesh(new T.RingGeometry(0.1, 0.13, 32), rm); ring.position.set(0, 0, 0.05); ring.userData.cam = cm.entity; g.add(ring);
+      this.exRing = { g, cm, rm, ring, t: 0 }; }
+    this._buildFlows(part);
     if (C.exterior === 'start') { this.exOut = true; this.extK = 1; this._extPending = true; } // framed on the first frame (the view's size is known then)
   }
   // `weather` (a weather entity): what the sky does, in the scene. Rain and snow fall (blown by the wind), hail bounces
@@ -1306,6 +1314,51 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     this.card._extChanged?.(this.exOut); this._dirty = true;
   }
   // each frame: the way out lifts the upper floors and the roof into place and fades the shells in; the way in the reverse
+  // the doorbell rings: go outside, turn round to the door and let it pulse (`open`: also show its picture)
+  _ringing() {
+    const T = this.T, R = this.exRing; if (!R) return; R.t = 25; this._dirty = true;
+    if (!this.exOut) this.setExterior(true);
+    const dir = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] }[R.cm.facing] || [0, -1], g = this.goal; let th = Math.atan2(dir[0], dir[1]) + 0.35;
+    while (th - g.theta > Math.PI) th -= Math.PI * 2; while (g.theta - th > Math.PI) th += Math.PI * 2;
+    const p = new T.Vector3(); R.g.getWorldPosition(p);
+    Object.assign(g, { theta: th, phi: 1.2, radius: Math.max(9, Math.min(g.radius, 14)) }); g.target.set(p.x, Math.max(1, p.y - 0.4), p.z); if (this.spin != null) this.spin = false;
+    if (R.cm.open) this.card.more(R.cm.entity);
+  }
+  // `energy` (house): where the power goes, as glowing dots running between the PV, the grid, the battery and the house
+  _buildFlows(part) {
+    const T = this.T, E = MODEL.energy; this.flows = null; if (this.flowG) { this.flowG.parent?.remove(this.flowG); this.flowG = null; }
+    if (!E || !E.hub) return;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x = cv.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.95)'); gr.addColorStop(0.6, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+    const tex = new T.CanvasTexture(cv), G = this.flowG = new T.Group(); G.renderOrder = 90; part(0).g.add(G);
+    const V = a => { const [wx, wz] = this.w(a[0], a[1]); return new T.Vector3(wx, a[2] ?? 0, wz); };
+    const hub = V(E.hub), defs = [ // [entity, from, to, colour]: positive power runs from → to
+      [E.pv, E.pv_at, E.hub, 0xfacc15], [E.grid, E.grid_at, E.hub, 0xf87171], [E.battery, E.hub, E.battery_at, 0x34d399],
+      [E.wallbox, E.hub, E.wallbox_at, 0x60a5fa], [E.heatpump, E.hub, E.heatpump_at, 0xfb923c]];
+    this.flows = [];
+    for (const [entity, a, b, col] of defs) { if (!entity || !a || !b) continue;
+      const A = V(a), B = V(b), M = A.clone().add(B).multiplyScalar(0.5); M.y = Math.max(A.y, B.y) + 0.6 + A.distanceTo(B) * 0.12;
+      const curve = new T.QuadraticBezierCurve3(A, M, B), n = Math.max(10, Math.round(curve.getLength() * 3.2)), pos = new Float32Array(n * 3), geo = new T.BufferGeometry();
+      geo.setAttribute('position', new T.BufferAttribute(pos, 3));
+      const m = new T.PointsMaterial({ map: tex, color: col, size: 0.3, transparent: true, opacity: 0, depthTest: false, depthWrite: false, sizeAttenuation: true });
+      const pts = new T.Points(geo, m); pts.renderOrder = 90; pts.frustumCulled = false; G.add(pts);
+      const lm = new T.LineBasicMaterial({ color: col, transparent: true, opacity: 0, depthTest: false, depthWrite: false }), line = new T.Line(new T.BufferGeometry().setFromPoints(curve.getPoints(40)), lm); line.renderOrder = 89; G.add(line);
+      this.flows.push({ entity, curve, pts, pos, n, m, lm, kw: 0, ph: Math.random(), invert: entity === E.battery && E.battery_invert });
+    }
+  }
+  _flowFrame(dt, k) {
+    if (!this.flows?.length) return 0;
+    let on = 0;
+    for (const F of this.flows) {
+      const p = Math.abs(F.kw), live = p > 0.05 && k > 0.5, vis = live ? Math.min(1, (k - 0.5) * 2) : 0;
+      F.m.opacity += (vis * 0.95 - F.m.opacity) * Math.min(1, dt * 3); F.lm.opacity = F.m.opacity * 0.4; F.m.size = 0.4 + Math.min(0.4, Math.sqrt(p) * 0.16);
+      if (F.m.opacity < 0.01) { F.pts.visible = F.lm.visible = false; continue; } F.pts.visible = F.lm.visible = true; on = 1;
+      F.ph = (F.ph + dt * (0.08 + Math.min(0.35, Math.sqrt(p) * 0.12)) * Math.sign(F.kw) + 1) % 1;
+      for (let i = 0; i < F.n; i++) { const t = (i / F.n + F.ph) % 1, q = F.curve.getPoint(t); F.pos[i * 3] = q.x; F.pos[i * 3 + 1] = q.y; F.pos[i * 3 + 2] = q.z; }
+      F.pts.geometry.attributes.position.needsUpdate = true;
+    }
+    return on;
+  }
   _extFrame(dt) {
     if (!this.exg) return 0;
     if (this._extPending && this.cam.aspect) { this._extPending = false; this._extEnter(true); this._inGoal = null; this.card._extChanged?.(true); }
@@ -1343,8 +1396,11 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     for (const W of this.exWins) { const R = this.rooms[W.room]; const v = (R?.lit || 0) * 1.6; if (Math.abs(W.m.emissiveIntensity - v) > 0.01) W.m.emissiveIntensity = v; }
     if (this.pvMat) this.pvMat.emissiveIntensity = 0.18 * Math.sqrt(this.pvLevel || 0);
     let covMv = 0;
+    if (this._flowFrame(dt, k)) covMv = 2;
+    if (this.exRing && this.exRing.t > 0) { const R = this.exRing; R.t = Math.max(0, R.t - dt); const ph = (R.t * 1.6) % 1; R.rm.opacity = R.t > 0 ? 0.9 * (1 - ph) : 0; R.ring.scale.setScalar(1 + ph * 2.2); covMv = covMv || 2; }
     for (const O of this.exOps || []) { const dc = O.tc - O.closed, dO = O.to - O.open; if (Math.abs(dc) > 0.002 || Math.abs(dO) > 0.002) { O.closed += dc * Math.min(1, dt * 1.6); O.open += dO * Math.min(1, dt * 1.6); O.set(O.closed, O.open); covMv = 1; } }
-    if (covMv) { this.renderer.shadowMap.needsUpdate = true; return 1; }
+    if (covMv === 1) { this.renderer.shadowMap.needsUpdate = true; return 1; }
+    if (covMv) return 1;
     if (k !== k0 || fMv) { this.renderer.shadowMap.needsUpdate = true; return 1; }
     return 0;
   }
@@ -2142,8 +2198,10 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
         if (this.exOut) { // outside: a camera or device opens its details; nothing else does
           this.card._cvTap = performance.now(); this.card.haptic('selection');
           const b = el.getBoundingClientRect(); v2.set(((drag.sx - b.left) / b.width) * 2 - 1, -((drag.sy - b.top) / b.height) * 2 + 1); ray.setFromCamera(v2, this.cam);
-          const hit = this.exCams?.length ? ray.intersectObjects(this.exCams, true)[0] : null;
-          if (hit?.object.userData.cam) this.card.more(hit.object.userData.cam); // anything else: stay outside (the floor buttons go in)
+          const hit = ray.intersectObject(this.exg, true).find(h => h.object.isMesh && h.object.visible && h.object.material?.colorWrite !== false), u = hit?.object.userData || {};
+          if (u.cam) this.card.more(u.cam);
+          else if (u.cover) { this.card.haptic('light'); this.card.call('cover', 'toggle', { entity_id: u.cover }); } // a window: its shutter up / down
+          // anything else: stay outside (the floor buttons go in)
           ptrs.size < 2 && (pinch = null); drag = null; return;
         }
         const fi = furnAt(drag.sx, drag.sy); this.card._cvTap = performance.now(); this.card.haptic('selection');
@@ -2321,6 +2379,9 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     const lvlOf = id => { const st = c.s(id); if (st?.state !== 'on') return 0; const b = st.attributes.brightness; return b == null ? 1 : 0.15 + 0.85 * b / 255; };
     this.zbSet(this.mode === 'zigbee' ? c._zb3d?.() : null); // Zigbee mode: the devices and their links
     this._wxSync(c);
+    if (this.exRing) { const st = c.s(this.exRing.cm.ring)?.state, was = this._ringSt; this._ringSt = st;
+      if (st === 'on' && was === 'off') this._ringing(); }
+    if (this.flows) for (const F of this.flows) { const st = c.s(F.entity), v = Number(st?.state); F.kw = !isFinite(v) ? 0 : /kw/i.test(st?.attributes?.unit_of_measurement || 'kW') ? v : v / 1000; if (F.invert) F.kw = -F.kw; }
     this.fanOn = Object.fromEntries((this.exFans || []).filter(F => F.entity).map(F => { const st = c.s(F.entity); const n = Number(st?.state); return [F.entity, st?.state === 'on' || (isFinite(n) && n > 20)]; }));
     for (const cv of this.exCov || []) { // `covers`: where each shutter / roof window is now
       const st = c.s(cv.entity); if (!st) continue; const pos = Number(st.attributes?.current_position), open = isFinite(pos) ? pos / 100 : st.state === 'open' || st.state === 'opening' ? 1 : 0;
