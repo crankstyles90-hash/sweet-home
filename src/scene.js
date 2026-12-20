@@ -1246,18 +1246,26 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     this.extK = k;
     // outside, the house stands on the ground: the shown floor rises to its height and the ground floor's plot (garden)
     // shows; inside, everything moves back down so the shown floor is on the ground as usual
-    const L = this.level, S = this.storeys, e = k * k * (3 - 2 * k), yL = S.y[L] ?? 0, base = -yL * (1 - e);
+    const L = this.level, S = this.storeys, e = k * k * (3 - 2 * k), yL = S.y[L] ?? 0;
+    // switching floors: the shown floor's height glides to the new one (the new floor rises or sinks into place)
+    if (this.exF == null) this.exF = yL;
+    let fMv = 0; if (Math.abs(yL - this.exF) > 0.002) { this.exF += (yL - this.exF) * Math.min(1, dt * 3.2); fMv = 1; } else this.exF = yL;
+    const base = -this.exF * (1 - e);
     const gh = this.card?._config?.exterior_ghost === false ? 0 : Number(this.card?._config?.exterior_ghost ?? 0.1) || 0;
     this.exg.visible = k > 0.001 || gh > 0; this.exg.position.y = base;
     const near = k > 0.5 ? 0.6 : 0.1; if (this.cam.near !== near) { this.cam.near = near; this.cam.updateProjectionMatrix(); }
-    if (this.lv[L]) { this.lv[L].position.y = yL * e; this.lv[L].visible = k < 0.985; } // fully outside, the inside isn't drawn
+    if (this.lv[L]) { this.lv[L].position.y = yL - this.exF * (1 - e); this.lv[L].visible = k < 0.985; } // fully outside, the inside isn't drawn
     if (this.lv[0] && L !== 0) { this.lv[0].visible = k > 0.001; this.lv[0].position.y = base; }
     for (const l in this.lv) if (Number(l) !== L && Number(l) !== 0 && this.lv[l].position.y) this.lv[l].position.y = 0;
     for (const key in this.exParts) {
       const P = this.exParts[key], lvl = key === 'roof' ? Infinity : Number(key), aboveL = lvl > L;
       // inside, the rest of the house stays as a faint ghost (`exterior_ghost`, 0.1 by default) where it stands
       const op = aboveL ? Math.max(gh, Math.min(1, e * 1.25)) : lvl === L ? Math.max(0, (e - 0.25) / 0.75) : Math.max(gh, e);
-      P.g.position.y = aboveL && !gh ? (1 - e) * (key === 'roof' ? 9 : 6) : 0;
+      // inside, the house comes apart around the shown floor: the roof and the floors above fly up, the ones below sink away
+      const d = key === 'roof' ? Math.max(1, Math.max(...Object.keys(S.y).map(Number)) - L + 1) : lvl - L;
+      const tgt = lvl === L ? 0 : d > 0 ? 3.5 + 2.5 * (d - 1) + (key === 'roof' ? 1.5 : 0) : -(3 + 2.5 * (-d - 1));
+      if (P.off == null) P.off = tgt; if (Math.abs(tgt - P.off) > 0.003) { P.off += (tgt - P.off) * Math.min(1, dt * 2.8); fMv = 1; } else P.off = tgt;
+      P.g.position.y = (1 - e) * P.off;
       P.g.visible = op > 0.01;
       for (const m of P.mats) { const o = m.userData.op0 * op; m.opacity = o; const tr = m.userData.tr0 || op < 0.999; if (m.transparent !== tr) { m.transparent = tr; m.needsUpdate = true; } m.depthWrite = op > 0.6; }
       const cs = op > 0.6; if (P.cs !== cs) { P.cs = cs; P.g.traverse(o => { if (o.isMesh) o.castShadow = cs; }); } // a ghost casts no shadow
@@ -1269,7 +1277,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     let covMv = 0;
     for (const O of this.exOps || []) { const dc = O.tc - O.closed, dO = O.to - O.open; if (Math.abs(dc) > 0.002 || Math.abs(dO) > 0.002) { O.closed += dc * Math.min(1, dt * 1.6); O.open += dO * Math.min(1, dt * 1.6); O.set(O.closed, O.open); covMv = 1; } }
     if (covMv) { this.renderer.shadowMap.needsUpdate = true; return 1; }
-    if (k !== k0) { this.renderer.shadowMap.needsUpdate = true; return 1; }
+    if (k !== k0 || fMv) { this.renderer.shadowMap.needsUpdate = true; return 1; }
     return 0;
   }
 
