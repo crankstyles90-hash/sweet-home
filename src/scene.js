@@ -1882,12 +1882,12 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     const stoneDown = inWell(stone.clone()), edgeDown = inWell(edge.clone());
     const rail = new T.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.3 });
     const x0 = N(f.x0, 0), z0 = N(f.z0, 0), x1 = N(f.x1, 2), z1 = N(f.z1, 1), alongX = (f.axis || 'x') === 'x', mode = f.mode || 'up', rev = f.reverse === true;
-    const n = N(f.steps, 10), len = alongX ? x1 - x0 : z1 - z0, wid = alongX ? z1 - z0 : x1 - x0, run = len / n, rise = N(f.rise, 0.13);
+    const by = N(f.y, 0), n = N(f.steps, 10), len = alongX ? x1 - x0 : z1 - z0, wid = alongX ? z1 - z0 : x1 - x0, run = len / n, rise = N(f.rise, 0.13);
     const room = f.room || null;
     const step = (along, a0, a1, y) => { // along: position along the climb; a0..a1: across
-      const geo = alongX ? new T.BoxGeometry(run, 0.16, a1 - a0) : new T.BoxGeometry(a1 - a0, 0.16, run);
-      const below = y < 0, s = new T.Mesh(geo, below ? stoneDown : stone); if (below) s.renderOrder = 2; const [cx, cz] = alongX ? this.w(along, (a0 + a1) / 2) : this.w((a0 + a1) / 2, along);
-      s.position.set(cx, y, cz); s.castShadow = s.receiveShadow = true; s.userData.room = room; if (f.idx != null) s.userData.fi = f.idx; this._at().add(s); this.pick.push(s);
+      const th = f.solid ? 0.16 + rise * 1.8 : 0.16, geo = alongX ? new T.BoxGeometry(run, th, a1 - a0) : new T.BoxGeometry(a1 - a0, th, run); // `solid`: a massive flight, not floating treads
+      y += by; const below = y < 0, s = new T.Mesh(geo, below ? stoneDown : stone); if (below) s.renderOrder = 2; const [cx, cz] = alongX ? this.w(along, (a0 + a1) / 2) : this.w((a0 + a1) / 2, along);
+      s.position.set(cx, y - (th - 0.16) / 2, cz); s.castShadow = s.receiveShadow = true; s.userData.room = room; if (f.idx != null) s.userData.fi = f.idx; this._at().add(s); this.pick.push(s);
       const nose = new T.Mesh(alongX ? new T.BoxGeometry(0.03, 0.16, a1 - a0) : new T.BoxGeometry(a1 - a0, 0.16, 0.03), below ? edgeDown : edge); if (below) nose.renderOrder = 2;
       const ns = rev ? 1 : -1; // the nosing is on the step's lower edge: the side the flight comes from
       nose.position.set(cx + ns * (alongX ? run / 2 : 0), y, cz + ns * (alongX ? 0 : run / 2)); this._at().add(nose);
@@ -1905,13 +1905,18 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     }
     // the stairwell of a flight going down: an open dark shaft under the hole in the floor
     if (f.well) {
-      const [wx0, wz0, wx1, wz1] = f.well, depth = n * rise + 0.25;
+      const [wx0, wz0, wx1, wz1] = f.well, depth = N(f.well_depth, n * rise + 0.25);
       const shaft = new T.Mesh(new T.BoxGeometry(wx1 - wx0, depth, wz1 - wz0), inWell(new T.MeshStandardMaterial({ color: 0x0b1020, roughness: 1, side: T.BackSide })));
       const [sxw, szw] = this.w((wx0 + wx1) / 2, (wz0 + wz1) / 2); shaft.position.set(sxw, -depth / 2, szw); shaft.renderOrder = 2; shaft.userData.room = room; if (f.idx != null) shaft.userData.fi = f.idx;
       this._at().add(shaft);
       // the opening: invisible, it only marks the stencil where the hole in the floor is seen
       const hole = new T.Mesh(new T.PlaneGeometry(wx1 - wx0, wz1 - wz0), new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false, stencilWrite: true, stencilRef: 1, stencilFunc: T.AlwaysStencilFunc, stencilZPass: T.ReplaceStencilOp }));
       hole.rotation.x = -Math.PI / 2; hole.position.set(sxw, 0.001, szw); hole.renderOrder = 1; this._at().add(hole);
+    }
+    // `landing`: the platform at the flight's foot (going down) or head (going up)
+    if (Array.isArray(f.landing)) {
+      const [l0, m0, l1, m1] = f.landing, ly = by + (mode === 'down' ? -0.08 - n * rise : 0.08 + n * rise), down = ly < 0, [lx, lz] = this.w((l0 + l1) / 2, (m0 + m1) / 2);
+      const L = new T.Mesh(new T.BoxGeometry(l1 - l0, 0.3, m1 - m0), down ? stoneDown : stone); if (down) L.renderOrder = 2; L.position.set(lx, ly - 0.07, lz); L.castShadow = L.receiveShadow = true; L.userData.room = room; this._at().add(L);
     }
     // arrows on the flights: teal going up, amber going down
     const arrow = (across, y, up) => {
@@ -1922,7 +1927,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
       m.rotation.x = -Math.PI / 2; // lying flat; the shape's +y points along -z
       // both point the way you walk: up the rising flight, down the sinking one (both run along +x / +z, or -x / -z reversed)
       m.rotation.z = (alongX ? -Math.PI / 2 : Math.PI) + (rev ? Math.PI : 0);
-      m.position.set(ax, y + 0.1, az); m.renderOrder = up ? 2 : 3; this._at().add(m);
+      m.position.set(ax, y + by + 0.1, az); m.renderOrder = up ? 2 : 3; this._at().add(m);
     };
     const midY = (n / 2) * rise;
     if (mode === 'split') { arrow((a0 + mid) / 2, 0.08 + midY, true); arrow((mid + a1) / 2, -0.08 - midY, false); }

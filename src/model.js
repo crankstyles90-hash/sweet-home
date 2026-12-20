@@ -969,6 +969,7 @@ export function buildModel(cfg = {}, hass) {
     for (const k of ['z', 'z0', 'z1']) if (o[k] != null) o[k] = sz(o[k]);
     if (o.from) { o.x0 = sx(o.from[0]); o.z0 = sz(o.from[1]); }
     if (o.to) { o.x1 = sx(o.to[0]); o.z1 = sz(o.to[1]); }
+    for (const k of ['hole', 'landing']) if (Array.isArray(o[k]) && o[k].length === 4) o[k] = [sx(o[k][0]), sz(o[k][1]), sx(o[k][2]), sz(o[k][3])]; // stairs: its own stairwell hole, a landing at its foot
     // centre + size → extents for the extent-based pieces
     if (['sofa', 'block', 'stairs', 'counter', 'path', 'planter', 'bench', 'picnic', 'shed'].includes(o.type) && o.x0 == null && o.x != null) { o.x0 = o.x - num(o.w, 1) / 2; o.x1 = o.x + num(o.w, 1) / 2; o.z0 = o.z - num(o.d, 1) / 2; o.z1 = o.z + num(o.d, 1) / 2; }
     // stairs: `reverse: true` climbs toward -x / -z; `from` past `to` along the climb means the same (the extents are put in order)
@@ -1011,11 +1012,11 @@ export function buildModel(cfg = {}, hass) {
     f.mode = l <= levelIds[0] ? 'up' : l >= levelIds[levelIds.length - 1] ? 'down' : 'split';
   }
   for (const f of furniture) {
-    if (f.type !== 'stairs' || !['down', 'split'].includes(f.mode) || !f.room) continue;
+    if (f.type !== 'stairs' || !['down', 'split'].includes(f.mode) || !f.room || f.hole === false) continue;
     const r = rooms.find(x => x.id === f.room); if (!r) continue;
     const x0 = num(f.x0, 0), z0 = num(f.z0, 0), x1 = num(f.x1, 2), z1 = num(f.z1, 1), alongX = (f.axis || 'x') === 'x';
     // split: the second half across the flight goes down
-    const well = f.mode === 'down' ? [x0, z0, x1, z1] : alongX ? [x0, (z0 + z1) / 2, x1, z1] : [(x0 + x1) / 2, z0, x1, z1];
+    const well = Array.isArray(f.hole) ? f.hole : f.mode === 'down' ? [x0, z0, x1, z1] : alongX ? [x0, (z0 + z1) / 2, x1, z1] : [(x0 + x1) / 2, z0, x1, z1];
     if (r.poly) (r.holes ||= []).push(well); // an outline: the 3D view cuts the hole out of it
     else r.floorRects = (r.floorRects || r.rects).flatMap(q => minus(q, well));
     f.well = well;
