@@ -1346,16 +1346,16 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     const S = this.sky, el = this.sunAt?.el ?? ((this.day ?? 0.6) * 24 - 6), cl = 1 - (this._wxSun ?? 1); // cl: 0 clear … ~0.7 overcast
     const day = Math.max(0, Math.min(1, (el + 4) / 16)), night = Math.max(0, Math.min(1, (-el - 2) / 8)), gold = Math.max(0, 1 - Math.abs(el - 3) / 9) * (1 - cl);
     // daylight outside is brighter and whiter than the cosy blue of the rooms
-    const nk = kl * night; this.hemi.intensity *= 1 - 0.6 * nk; this.sun.intensity *= 1 - 0.75 * nk; this.renderer.toneMappingExposure -= 0.2 * nk; // night: the house goes dark, lit windows stand out
+    const nk = kl * night; this.hemi.intensity *= 1 - 0.2 * nk; this.sun.intensity *= 1 - 0.45 * nk; this.renderer.toneMappingExposure += 0.05 * nk; if (nk > 0.01) this.hemi.color.lerp(new T.Color(0x9fb6e8), nk * 0.6); // moonlight: dimmer and bluer, not black // night: the house goes dark, lit windows stand out
     const b = kl * day * (1 - cl * 0.5); this.hemi.intensity *= 1 + 0.9 * b; this.sun.intensity *= 1 + 0.35 * b; this.renderer.toneMappingExposure += 0.3 * b;
     this.hemi.color.setHex(0xbfd4ff).lerp(new T.Color(0xf4f7ff), b); this.hemi.groundColor.setHex(0x1a1f2e).lerp(new T.Color(0x5b6b45), b);
     if (gold > 0.05 && k > 0.01) this.sun.color.lerp(new T.Color(0xffa860), gold * kl * 0.7);
     const key = [k.toFixed(2), kl.toFixed(2), el.toFixed(0), cl.toFixed(2), this.snowOn ? 1 : 0].join('|'); if (key === S.key) return 0; S.key = key;
     const C = h => new T.Color(h), mix = (a, b, t) => a.clone().lerp(b, Math.max(0, Math.min(1, t)));
-    let zen = mix(C(0x07101f), C(0x3a7fd8), day), hor = mix(C(0x15213a), C(0xcfe6fb), day);
+    let zen = mix(C(0x101f3e), C(0x3a7fd8), day), hor = mix(C(0x2c4068), C(0xcfe6fb), day);
     hor = mix(hor, C(0xf3a35f), gold * 0.85); zen = mix(zen, C(0x34507e), gold * 0.4);
-    const grey = mix(C(0x101826), C(0x9aa6b4), day); zen = mix(zen, grey, cl); hor = mix(hor, mix(C(0x1b2433), C(0xc8cfd8), day), cl);
-    const pos = S.dome.geometry.attributes.position, col = S.dome.geometry.attributes.color, gnd = mix(C(0x0d1410), C(0x7a9a52), day * (1 - cl * 0.3));
+    const grey = mix(C(0x1e2738), C(0x9aa6b4), day); zen = mix(zen, grey, cl); hor = mix(hor, mix(C(0x1b2433), C(0xc8cfd8), day), cl);
+    const pos = S.dome.geometry.attributes.position, col = S.dome.geometry.attributes.color, gnd = mix(C(0x22331f), C(0x7a9a52), day * (1 - cl * 0.3));
     for (let i = 0; i < pos.count; i++) { const y = pos.getY(i) / 150, c = y >= 0 ? mix(hor, zen, Math.pow(y, 0.55)) : mix(hor, gnd.clone().multiplyScalar(0.7), Math.min(1, -y * 6)); col.setXYZ(i, c.r, c.g, c.b); }
     col.needsUpdate = true;
     S.dome.material.opacity = k; S.dome.visible = k > 0.01;
