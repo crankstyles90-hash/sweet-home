@@ -1185,17 +1185,30 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
       } else if (pr.type === 'cellar_stairs') { // an outside stair down to the cellar: steps in a pit, low walls round it, a railing on top
         const len = N0(pr.len, 3.4), wd = N0(pr.w, 1.1), dp = N0(pr.depth, 2.4), n = Math.max(6, Math.round(dp / 0.18)), late = o => new T.MeshStandardMaterial({ ...o, transparent: true, opacity: 1, stencilWrite: true, stencilRef: 2, stencilFunc: T.EqualStencilFunc, stencilZPass: T.KeepStencilOp }) /* only through the pit's opening: below the ground it stays hidden */, stone = late({ color: 0x9aa0a6, roughness: 0.9 }), conc = late({ color: 0xb9bcc0, roughness: 0.95 }), rail = mat(P, { color: 0x2b2e33, roughness: 0.5, metalness: 0.5 });
         // the pit is below the ground, so: mark where its opening shows (stencil 2), then draw its inside over the ground there
-        const ow = wd + 0.4, ol = len + 1.4, mask = new T.Mesh(new T.PlaneGeometry(ow, ol), new T.MeshBasicMaterial({ transparent: true, colorWrite: false, depthWrite: false, stencilWrite: true, stencilRef: 2, stencilFunc: T.AlwaysStencilFunc, stencilZPass: T.ReplaceStencilOp }));
+        const ow = wd + 0.4, ol = len + N0(pr.landing, 1.2) + 0.3, mask = new T.Mesh(new T.PlaneGeometry(ow, ol), new T.MeshBasicMaterial({ transparent: true, colorWrite: false, depthWrite: false, stencilWrite: true, stencilRef: 2, stencilFunc: T.AlwaysStencilFunc, stencilZPass: T.ReplaceStencilOp }));
         mask.rotation.x = -Math.PI / 2; mask.position.set(0, 0.04, ol / 2 - 0.1); mask.renderOrder = 50; g.add(mask);
         const liner = new T.Mesh(new T.BoxGeometry(ow - 0.02, dp + 0.3, ol - 0.02), new T.MeshStandardMaterial({ transparent: true, color: 0x6e737a, roughness: 1, side: T.BackSide, depthWrite: true, depthFunc: T.AlwaysDepth, stencilWrite: true, stencilRef: 2, stencilFunc: T.EqualStencilFunc, stencilZPass: T.KeepStencilOp }));
         liner.position.set(0, -dp / 2 - 0.1, ol / 2 - 0.1); liner.renderOrder = 51; g.add(liner);
         const after = me => { me.renderOrder = 52; return me; };
+        // `house_side` (-1 / 1): the side that is the house wall (plaster, a cellar window, the door at the foot); `landing`: its length
+        const hs = Math.sign(N0(pr.house_side, 0)), LL = N0(pr.landing, 1.2), tileC = late({ color: 0xb0683a, roughness: 0.8 }), dark = late({ color: 0x55595f, roughness: 0.95 }), plaster2 = late({ color: 0xeeeae2, roughness: 0.95 });
+        const cope = mat(P, { color: 0xd08a4e, roughness: 0.7 }), rust = mat(P, { color: 0x8b3f33, roughness: 0.6, metalness: 0.3 });
         for (let i = 0; i < n; i++) after(add(new T.BoxGeometry(wd, dp / n, len / n + 0.02), stone, 0, -dp * (i + 1) / n + dp / n / 2, len * (i + 0.5) / n)); // going down towards +z (the way it faces)
-        after(add(new T.BoxGeometry(wd, 0.1, 1.2), stone, 0, -dp - 0.05, len + 0.6)); // the landing at the cellar door
-        for (const sx2 of [-1, 1]) add(new T.BoxGeometry(0.2, dp + 0.25, len + 1.2), conc, sx2 * (wd / 2 + 0.1), -dp / 2 + 0.12, (len + 1.2) / 2).renderOrder = 52;
-        add(new T.BoxGeometry(wd + 0.4, dp + 0.25, 0.2), conc, 0, -dp / 2 + 0.12, len + 1.3).renderOrder = 52;
-        add(new T.BoxGeometry(wd, 2.1, 0.06), late({ color: 0x5a4636, roughness: 0.7 }), 0, -dp + 1.05, len + 1.17).renderOrder = 52; // the cellar door
-        for (const sx2 of [-1, 1]) { add(new T.BoxGeometry(0.04, 0.04, len + 1.2), rail, sx2 * (wd / 2 + 0.1), 1.0, (len + 1.2) / 2); for (let z = 0; z <= len + 1.2; z += 1.1) add(new T.BoxGeometry(0.035, 0.9, 0.035), rail, sx2 * (wd / 2 + 0.1), 0.6, z); }
+        after(add(new T.BoxGeometry(wd, 0.1, LL), tileC, 0, -dp - 0.05, len + LL / 2)); // the landing: brown tiles
+        for (const sx2 of [-1, 1]) {
+          if (sx2 === hs) { after(add(new T.BoxGeometry(0.04, dp + 0.05, len + LL), plaster2, sx2 * (wd / 2 + 0.02), -dp / 2, (len + LL) / 2)); continue; } // the house wall
+          after(add(new T.BoxGeometry(0.2, dp + 0.15, len + LL), conc, sx2 * (wd / 2 + 0.1), -dp / 2 + 0.07, (len + LL) / 2));
+          add(new T.BoxGeometry(0.28, 0.06, len + LL + 0.2), cope, sx2 * (wd / 2 + 0.1), 0.15, (len + LL) / 2); // tiled coping on the low wall
+        }
+        after(add(new T.BoxGeometry(wd + 0.4, dp + 0.15, 0.2), dark, 0, -dp / 2 + 0.07, len + LL + 0.1)); // the end wall
+        add(new T.BoxGeometry(wd + 0.45, 0.06, 0.28), cope, 0, 0.15, len + LL + 0.1);
+        if (hs) { after(add(new T.BoxGeometry(0.06, 2.0, 0.9), late({ color: 0x8a5a33, roughness: 0.7 }), hs * (wd / 2 + 0.03), -dp + 1.0, len + LL / 2)); // the cellar door, in the house wall
+          after(add(new T.BoxGeometry(0.05, 0.55, 0.85), late({ color: 0x2a3340, roughness: 0.2, metalness: 0.4 }), hs * (wd / 2 + 0.035), -dp * 0.35, len * 0.6)); } // a cellar window above the steps
+        else after(add(new T.BoxGeometry(wd, 2.1, 0.06), late({ color: 0x5a4636, roughness: 0.7 }), 0, -dp + 1.05, len + LL - 0.03));
+        // a round rusty-red railing on the low wall (not along the house)
+        const rx = hs ? [-hs] : [-1, 1];
+        for (const sx2 of rx) { add(new T.BoxGeometry(0.045, 0.045, len + LL + 0.1), rust, sx2 * (wd / 2 + 0.1), 1.05, (len + LL) / 2); for (let z = 0.05; z <= len + LL + 0.1; z += 1.2) add(new T.BoxGeometry(0.035, 0.87, 0.035), rust, sx2 * (wd / 2 + 0.1), 0.62, z); }
+        add(new T.BoxGeometry(wd + 0.25, 0.045, 0.045), rust, 0, 1.05, len + LL + 0.1); add(new T.BoxGeometry(0.035, 0.87, 0.035), rust, (hs || 1) * (wd / 2), 0.62, len + LL + 0.1);
       } else add(new T.BoxGeometry(N0(pr.w, 0.5), N0(pr.h, 0.5), N0(pr.d, 0.5)), mat(P, { color: new T.Color(pr.color || '#888888') }), 0, N0(pr.h, 0.5) / 2, 0);
       if (pr.entity) g.traverse(o => { if (o.isMesh) o.userData.cam = pr.entity; });
       this.exCams.push(g); this._tag(g, pr.name || '', 'out', 1.25);
