@@ -935,6 +935,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     const seamTex = tex(64, 16, (g, w, h) => { g.fillStyle = '#4d535b'; g.fillRect(0, 0, w, h); g.fillStyle = '#5c636c'; g.fillRect(0, 0, 3, h); g.fillStyle = '#3e434a'; g.fillRect(3, 0, 1, h); }, 2.2, 1);
     const slatTex = tex(16, 64, (g, w, h) => { g.fillStyle = '#8b7360'; g.fillRect(0, 0, w, h); g.fillStyle = '#5e4b3b'; for (let y = 0; y < h; y += 8) g.fillRect(0, y, w, 1.5); }, 1, 6);
     const pvTex = tex(128, 192, (g, w, h) => { g.fillStyle = '#3a3f46'; g.fillRect(0, 0, w, h); g.fillStyle = '#0b0f17'; g.fillRect(4, 4, w - 8, h - 8); g.strokeStyle = 'rgba(70,85,110,.55)'; g.lineWidth = 1; for (let i = 1; i < 6; i++) { g.beginPath(); g.moveTo(3 + i * (w - 6) / 6, 3); g.lineTo(3 + i * (w - 6) / 6, h - 3); g.stroke(); } for (let j = 1; j < 10; j++) { g.beginPath(); g.moveTo(3, 3 + j * (h - 6) / 10); g.lineTo(w - 3, 3 + j * (h - 6) / 10); g.stroke(); } });
+    const N0 = (v, d) => (v == null || !isFinite(Number(v)) ? d : Number(v));
     const roomsOf = l => ROOMS.filter(r => r.level === l && !r.outdoor);
     const rectsOf = l => roomsOf(l).flatMap(r => r.rects);
     const roomAt = (l, x, z) => roomsOf(l).find(r => inRects(r.rects, x, z))?.id;
@@ -993,6 +994,14 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
             if (Math.max(a, b) < 0 || Math.min(a, b) > len) continue;
             ops.push({ a: Math.max(0, Math.min(a, b)), b: Math.min(len, Math.max(a, b)), y0: yOff, y1: yOff + (d.garage ? 2.25 : 2.1), door: true, garage: d.garage });
           }
+          for (const G of MODEL.passages || []) { // an opening with nothing in it (an archway)
+            if (G.level !== lv) continue;
+            const q = G.seg, ex = q[2] - q[0], ez = q[3] - q[1], wl = Math.hypot(ex, ez); if (wl < 0.05 || Math.abs(ex / wl * dz - ez / wl * dx) > 0.05) continue;
+            const off = (q[0] - x1) * -nx + (q[1] - z1) * -nz; if (off < -0.2 || off > reach) continue;
+            const a = (q[0] - x1) * dx + (q[1] - z1) * dz, b = (q[2] - x1) * dx + (q[3] - z1) * dz;
+            if (Math.max(a, b) < 0 || Math.min(a, b) > len) continue;
+            ops.push({ a: Math.max(0, Math.min(a, b)), b: Math.min(len, Math.max(a, b)), y0: yOff, y1: yOff + G.h, pass: true });
+          }
         };
         take(l, 0, 0.35);
         if (Ra && Rb) take(l + 1, S.y[l + 1] - y0, 1.2);
@@ -1004,6 +1013,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
         // what fills the holes: glass in a frame (lit from inside when the room's lights are on), a door leaf
         for (const o of ops) {
           if (o.y1 > top(...pt((o.a + o.b) / 2)) - 0.05) continue;
+          if (o.pass) continue;
           const w = o.b - o.a, [cx, cz] = pt((o.a + o.b) / 2), rot = -Math.atan2(dz, dx), inX = cx + nx * (t - 0.13), inZ = cz + nz * (t - 0.13); // set 13 cm back from the wall's outer face
           if (o.win) {
             const g = mat(P, { color: 0x4d6a85, roughness: 0.06, metalness: 0.55, emissive: 0xffb45c, emissiveIntensity: 0, transparent: true, opacity: 0.95 }); // glass: the sky in it
@@ -1131,9 +1141,29 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
       const add = (geo, m, x, y, z) => { const me = new T.Mesh(geo, m); me.position.set(x, y, z); me.castShadow = true; g.add(me); return me; };
       if (cm.kind === 'doorbell') { add(new T.BoxGeometry(0.06, 0.16, 0.03), dark, 0, 0, 0.015); add(new T.CylinderGeometry(0.012, 0.012, 0.01, 12), white, 0, 0.045, 0.032).rotation.x = Math.PI / 2; }
       else { add(new T.BoxGeometry(0.12, 0.05, 0.12), white, 0, 0.0, 0.06); const body = add(new T.CylinderGeometry(0.06, 0.06, 0.24, 16), white, 0, -0.06, 0.2); body.rotation.x = Math.PI / 2 - 0.35; const lens = add(new T.CylinderGeometry(0.045, 0.045, 0.01, 16), dark, 0, -0.1, 0.32); lens.rotation.x = Math.PI / 2 - 0.35; }
-      g.traverse(o => { if (o.isMesh) o.userData.cam = cm.entity; });
+      g.traverse(o => { if (o.isMesh) o.userData.cam = cm.entity; }); g.userData.tagName = cm.name;
       this.exCams.push(g);
     }
+    // `props`: a heat pump (a dark unit with its big round fan and a grey side box), tap it for its entity
+    for (const pr of MODEL.props || []) {
+      const P = part(0), dir = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] }[pr.facing] || [0, -1], rot = Math.atan2(dir[0], dir[1]);
+      const g = new T.Group(), [wx, wz] = this.w(pr.x, pr.z); g.position.set(wx, 0, wz); g.rotation.y = rot; P.g.add(g);
+      const add = (geo, m, x, y, z) => { const me = new T.Mesh(geo, m); me.position.set(x, y, z); me.castShadow = true; me.receiveShadow = true; g.add(me); return me; };
+      if (pr.type === 'heatpump') {
+        const body = mat(P, { color: 0x2b2e33, roughness: 0.55, metalness: 0.25 }), side = mat(P, { color: 0x70757c, roughness: 0.6, metalness: 0.2 }), grille = mat(P, { color: 0x111317, roughness: 0.4, metalness: 0.5 }), foot = mat(P, { color: 0x50555b, roughness: 0.7 });
+        add(new T.BoxGeometry(0.95, 0.92, 0.45), body, -0.25, 0.56, 0);
+        add(new T.BoxGeometry(0.5, 0.82, 0.42), side, 0.48, 0.51, 0.01);
+        add(new T.CylinderGeometry(0.31, 0.31, 0.02, 40), grille, -0.25, 0.56, 0.23).rotation.x = Math.PI / 2;
+        add(new T.TorusGeometry(0.31, 0.025, 10, 40), body, -0.25, 0.56, 0.235);
+        const fan = new T.Group(); fan.position.set(-0.25, 0.56, 0.21); g.add(fan);
+        for (let i = 0; i < 3; i++) { const bl = new T.Mesh(new T.BoxGeometry(0.08, 0.27, 0.01), mat(P, { color: 0x3a3e44, roughness: 0.5 })); bl.position.set(0, 0.13, 0); const hb = new T.Group(); hb.rotation.z = i * 2.094; hb.add(bl); fan.add(hb); }
+        for (const fx of [-0.6, 0.55]) add(new T.BoxGeometry(0.08, 0.1, 0.5), foot, fx, 0.05, 0);
+        (this.exFans ||= []).push({ fan, entity: pr.running || null });
+      } else add(new T.BoxGeometry(N0(pr.w, 0.5), N0(pr.h, 0.5), N0(pr.d, 0.5)), mat(P, { color: new T.Color(pr.color || '#888888') }), 0, N0(pr.h, 0.5) / 2, 0);
+      if (pr.entity) g.traverse(o => { if (o.isMesh) o.userData.cam = pr.entity; });
+      this.exCams.push(g); this._tag(g, pr.name || '', 'out', 1.25);
+    }
+    for (const g of this.exCams) if (g.userData.tagName) this._tag(g, g.userData.tagName, 'out', 0.35);
     if (C.exterior === 'start') { this.exOut = true; this.extK = 1; this._extPending = true; } // framed on the first frame (the view's size is known then)
   }
   // `weather` (a weather entity): what the sky does, in the scene. Rain and snow fall (blown by the wind), hail bounces
@@ -1203,6 +1233,21 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     }
     P.obj.geometry.attributes.position.needsUpdate = true;
     return true;
+  }
+  // small name tags on things (`tags`, on by default): markers inside, cameras and the heat pump outside; quiet, never tappable
+  _tag(obj, text, where, up = 0.3) { if (this.card?._config?.tags === false || !text) return; (this.tagList ||= []).push({ obj, text, where, up }); }
+  _tagsFrame() {
+    if (!this.tagList?.length) return;
+    if (!this.tagEl) { const el = this.tagEl = document.createElement('div'); el.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden'; this.vp.appendChild(el); }
+    const W = this.vp.clientWidth, H = this.vp.clientHeight, v = new this.T.Vector3(), k = this.extK || 0;
+    for (const t of this.tagList) {
+      if (!t.el) { t.el = document.createElement('span'); t.el.textContent = t.text; t.el.style.cssText = 'position:absolute;left:0;top:0;padding:1px 6px;border-radius:7px;background:rgba(15,23,42,.55);color:rgba(226,232,240,.85);font:500 10px/1.4 system-ui,sans-serif;white-space:nowrap;transition:opacity .25s;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)'; this.tagEl.appendChild(t.el); }
+      const show = (t.where === 'out' ? k > 0.7 : k < 0.3) && this._shown(t.obj);
+      if (!show) { if (t.el.style.opacity !== '0') t.el.style.opacity = '0'; continue; }
+      t.obj.getWorldPosition(v); v.y += t.up; v.project(this.cam);
+      if (v.z > 1) { t.el.style.opacity = '0'; continue; }
+      t.el.style.opacity = '1'; t.el.style.transform = `translate(-50%,-100%) translate(${((v.x + 1) / 2 * W).toFixed(1)}px,${((1 - v.y) / 2 * H).toFixed(1)}px)`;
+    }
   }
   // outside: the PV power now, on a tag above the modules
   _pvTag() {
@@ -1579,6 +1624,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
             cyl(rm, x, z, 0.012, y, 0x64748b, 0, { r: 0.5 });
             const m = add(rm, new T.SphereGeometry(0.09, 20, 14), new T.MeshStandardMaterial({ color: 0x1f2937, emissive: col, emissiveIntensity: 0.15, roughness: 0.4 }), x, y, z);
             this.markers.push({ m, glow: floorGlow(x, z, 0.45, col), entity: f.entities[0] || null, t: 0 });
+            if (f.name) this._tag(m, f.name, 'in', 0.18);
             break;
           }
           case 'blinds': { // a blind over a window: rolls down as the cover closes (follows its position)
@@ -2252,6 +2298,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     const lvlOf = id => { const st = c.s(id); if (st?.state !== 'on') return 0; const b = st.attributes.brightness; return b == null ? 1 : 0.15 + 0.85 * b / 255; };
     this.zbSet(this.mode === 'zigbee' ? c._zb3d?.() : null); // Zigbee mode: the devices and their links
     this._wxSync(c);
+    this.fanOn = Object.fromEntries((this.exFans || []).filter(F => F.entity).map(F => { const st = c.s(F.entity); const n = Number(st?.state); return [F.entity, st?.state === 'on' || (isFinite(n) && n > 20)]; }));
     for (const cv of this.exCov || []) { // `covers`: where each shutter / roof window is now
       const st = c.s(cv.entity); if (!st) continue; const pos = Number(st.attributes?.current_position), open = isFinite(pos) ? pos / 100 : st.state === 'open' || st.state === 'opening' ? 1 : 0;
       if (cv.kind === 'window') cv.O.to = open; else cv.O.tc = 1 - open;
@@ -2448,6 +2495,8 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     mv += this._fadeWalls(k);
     mv += this._extFrame(dt);
     if (this._wxFrame(dt)) anim = true;
+    this._tagsFrame();
+    for (const F of this.exFans || []) if (F.entity && this.fanOn?.[F.entity]) { F.fan.rotation.z -= dt * 9; anim = true; }
 
     const day = this.day ?? 0.6;
     this.hemi.intensity = 1.05 + 0.5 * day;
