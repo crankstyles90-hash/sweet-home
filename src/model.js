@@ -662,7 +662,7 @@ export function roofsOf(v) {
     });
     const ch = Array.isArray(r.chimney) && r.chimney.slice(0, 2).every(isNum) ? r.chimney.slice(0, 2).map(Number) : null;
     out.push({ level: isNum(r.level) ? Number(r.level) : 0, ridge: r.ridge === 'z' ? 'z' : 'x', at: Number(r.at), height: Math.max(0.5, Number(r.height)), tan, dormers: rects('dormers'), skylights: rects('skylights'),
-      pv: rects('pv'), ...(typeof r.pv_entity === 'string' && r.pv_entity ? { pvEntity: r.pv_entity, pvPeak: isNum(r.pv_peak) ? Number(r.pv_peak) : null } : {}), ...(ch ? { chimney: ch } : {}) });
+      pv: rects('pv'), ...(typeof r.pv_entity === 'string' && r.pv_entity ? { pvEntity: r.pv_entity, pvPeak: isNum(r.pv_peak) ? Number(r.pv_peak) : null, pvToday: typeof r.pv_today === 'string' ? r.pv_today : null } : {}), ...(ch ? { chimney: ch } : {}) });
   }
   return out;
 }

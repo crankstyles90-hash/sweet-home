@@ -1018,7 +1018,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
       // flat roofs: the parts of this floor nothing stands on (a garage), with a dark fascia
       const roofed = roofs.filter(Rr => Rr.level === l + 1 || Rr.level === l).map(roofBox);
       if (!R) for (const [a, b, c, d] of flatRoofs(rectsOf(l), up, roofed)) {
-        const sideM = mat(P, { color: 0x3a2a20, roughness: 0.8 }), topM = mat(P, { color: 0x8d9096, roughness: 0.95 });
+        const sideM = mat(P, { color: 0x3a2a20, roughness: 0.8 }), topM = mat(P, { color: 0x8d9096, roughness: 0.95 }); (this.roofMats ||= []).push(topM); // snow lies on it too
         const g = new T.Mesh(new T.BoxGeometry(c - a + 2 * t + 0.1, 0.28, d - b + 2 * t + 0.1), [sideM, sideM, topM, sideM, sideM, sideM]), [wx, wz] = this.w((a + c) / 2, (b + d) / 2);
         g.position.set(wx, y0 + H + 0.14, wz); g.castShadow = true; g.receiveShadow = true; P.g.add(g);
       }
@@ -1042,6 +1042,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
       const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); geo.computeVertexNormals();
       const roofM = mat(P, { color: 0xffffff, map: tileTex, roughness: 0.75, metalness: 0.1, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 }); // pushed back a little: what lies on it (PV, skylights) wins on phones' coarser depth
       const rm = new T.Mesh(geo, roofM); rm.castShadow = true; rm.receiveShadow = true; P.g.add(rm);
+      (this.roofMats ||= []).push(roofM);
       // the dormers' cheeks, under their flat tops, in the dark cladding
       const cladM = mat(P, { color: 0x3b4047, roughness: 0.55, metalness: 0.35, side: T.DoubleSide });
       for (const [a, bb, c, d, dh] of R.dormers) {
@@ -1067,9 +1068,9 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
         const room = roomAt(R.level, (a + c) / 2, (bb + d) / 2); if (room) this.exWins.push({ m: glass, room });
       }
       // a module's length runs down the slope: across the plan it is shorter (by the slope's cosine); on a dormer's flat top it isn't
-      const pvMods = R.pv.flatMap(f => { const cx = (f[0] + f[2]) / 2, cz = (f[1] + f[3]) / 2, flat = R.dormers.some(([a, b2, c, d]) => cx >= a && cx <= c && cz >= b2 && cz <= d), tn = R.tan[((X ? cz : cx) < R.at) ? 0 : 1]; return pvModules(R, f, R.skylights, 1.13, 1.72 * (flat ? 1 : Math.cos(Math.atan(tn)))); });
+      const pvMods = R.pv.flatMap(f => { const cx = (f[0] + f[2]) / 2, cz = (f[1] + f[3]) / 2, flat = R.dormers.some(([a, b2, c, d]) => cx >= a && cx <= c && cz >= b2 && cz <= d), tn = R.tan[((X ? cz : cx) < R.at) ? 0 : 1]; const k = flat ? 1 : Math.cos(Math.atan(tn)), up = pvModules(R, f, R.skylights, 1.13, 1.72 * k), side = pvModules(R, f, R.skylights, 1.72, 1.13 * k); return side.length > up.length ? side : up; }); // upright or on their side, whichever fits more
       if (pvMods.length) {
-        const pvM = this.pvMat = mat(P, { color: 0xffffff, map: pvTex, roughness: 0.22, metalness: 0.15, side: T.DoubleSide, emissive: 0x2f6bff, emissiveIntensity: 0 });
+        const pvM = this.pvMat = mat(P, { color: 0xffffff, map: pvTex, roughness: 0.22, metalness: 0.15, side: T.DoubleSide, emissive: 0x1d4ed8, emissiveIntensity: 0 });
         this.pvRoof = R;
         const pp = [], pu = [];
         for (const [a, bb, c, d] of pvMods) {
@@ -1078,6 +1079,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
         }
         const g4 = new T.BufferGeometry(); g4.setAttribute('position', new T.Float32BufferAttribute(pp, 3)); g4.setAttribute('uv', new T.Float32BufferAttribute(pu, 2)); g4.computeVertexNormals();
         const pm = new T.Mesh(g4, pvM); pm.receiveShadow = true; P.g.add(pm);
+        const ys = []; for (let q = 1; q < pp.length; q += 3) ys.push(pp[q]); this.pvAt = new T.Vector3((Math.min(...pp.filter((_, q) => q % 3 === 0)) + Math.max(...pp.filter((_, q) => q % 3 === 0))) / 2, Math.max(...ys) + 1.4, (Math.min(...pp.filter((_, q) => q % 3 === 2)) + Math.max(...pp.filter((_, q) => q % 3 === 2))) / 2);
       }
       if (R.chimney) {
         const [x, z] = R.chimney, base = roofTop(roofs, R.level, x, z, wallH), topY = R.height + ROOF_T + 0.7;
@@ -1088,6 +1090,85 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     }
     if (C.exterior === 'start') { this.exOut = true; this.extK = 1; this._extPending = true; } // framed on the first frame (the view's size is known then)
   }
+  // `weather` (a weather entity): what the sky does, in the scene. Rain and snow fall (blown by the wind), hail bounces
+  // down, a storm flashes, fog closes in, clouds dim the sun; snow lies on the roof. With it, the sun stands where
+  // sun.sun says (its shadows move through the day).
+  _wxSync(c) {
+    const id = this.card?._config?.weather; if (!id) { this.wx = null; return; }
+    const st = c.s(id), a = st?.attributes || {}, cond = st?.state || '';
+    const W = { sun: 1, rain: 0, snow: 0, hail: 0, fog: 0, flash: false, cond };
+    const set = (o) => Object.assign(W, o);
+    ({ 'clear-night': () => set({ sun: 1 }), sunny: () => set({ sun: 1 }), partlycloudy: () => set({ sun: 0.75 }), cloudy: () => set({ sun: 0.5 }), fog: () => set({ sun: 0.45, fog: 1 }),
+      rainy: () => set({ sun: 0.4, rain: 0.55 }), pouring: () => set({ sun: 0.3, rain: 1 }), lightning: () => set({ sun: 0.4, flash: true }), 'lightning-rainy': () => set({ sun: 0.3, rain: 0.85, flash: true }),
+      snowy: () => set({ sun: 0.45, snow: 0.8 }), 'snowy-rainy': () => set({ sun: 0.4, snow: 0.4, rain: 0.35 }), hail: () => set({ sun: 0.35, hail: 0.8 }), windy: () => set({ sun: 0.75 }), 'windy-variant': () => set({ sun: 0.6 }), exceptional: () => set({ sun: 0.5 }) }[cond] || (() => {}))();
+    if (isFinite(Number(a.cloud_coverage))) W.sun = Math.min(W.sun, 1 - 0.6 * Number(a.cloud_coverage) / 100);
+    const ws = Number(a.wind_speed), wb = Number(a.wind_bearing), kmh = /m\/s/.test(a.wind_speed_unit || '') ? ws * 3.6 : ws;
+    W.wind = isFinite(kmh) ? Math.min(kmh, 80) / 3.6 : 0; W.windDir = isFinite(wb) ? wb : 270; // blowing from that bearing
+    W.temp = Number(a.temperature);
+    // snow lying on the roof: while it snows, and after it while it stays at or below freezing
+    this.snowOn = W.snow > 0 || (this.snowOn && isFinite(W.temp) && W.temp <= 0.5);
+    const sun = c.s(E.sun)?.attributes, az = Number(sun?.azimuth), el = Number(sun?.elevation);
+    this.sunAt = isFinite(az) && isFinite(el) ? { az, el } : null;
+    this.wx = W; this._dirty = true;
+  }
+  _wxLight(dt) {
+    const W = this.wx; if (!W) return;
+    const T = this.T, k = Math.min(1, dt * 1.5);
+    this._wxSun = (this._wxSun ?? 1) + (W.sun - (this._wxSun ?? 1)) * k;
+    this.sun.intensity *= this._wxSun; this.hemi.intensity *= 0.75 + 0.25 * this._wxSun;
+    if (this.sunAt) { // where the sun is now (not below 10°, so the shadows stay on the plot)
+      const r = Math.PI / 180, e = Math.max(10, this.sunAt.el) * r, A = this.sunAt.az * r, S = (SPAN * 0.72 + 3) * 1.8;
+      this.sun.position.set(Math.sin(A) * Math.cos(e) * S, Math.sin(e) * S, -Math.cos(A) * Math.cos(e) * S);
+    }
+    if (W.flash) { const now = performance.now(); if (!this._flashAt || now > this._flashAt + 6000) this._flashAt = now + 2500 + Math.random() * 7000; const f = now - this._flashAt; if (f > 0 && f < 220) { this.hemi.intensity += 3 * (f < 60 || (f > 120 && f < 170) ? 1 : 0.2); this._dirty = true; } }
+    // fog: the far side of the plot fades into it
+    const fg = W.fog ? 1 : W.rain > 0.8 ? 0.35 : 0;
+    if (fg) { const col = new T.Color(0x1b2337); if (!this.scene.fog) this.scene.fog = new T.Fog(col, 10, 60); this.scene.fog.near = 6 + (1 - fg) * 20; this.scene.fog.far = 30 + (1 - fg) * 60; }
+    else if (this.scene.fog) this.scene.fog = null;
+    for (const m of this.roofMats || []) { const v = this.snowOn ? 0.55 : 0; if (m.emissiveIntensity !== v) { m.emissive?.set(0xe9eef5); m.emissiveIntensity = v; } }
+  }
+  // the falling rain / snow / hail: drops over the plot, moved each frame; returns whether it keeps the view drawing
+  _wxFrame(dt) {
+    this._pvTag();
+    const W = this.wx, T = this.T, want = W ? (W.hail ? 'hail' : W.snow > W.rain ? 'snow' : W.rain ? 'rain' : null) : null;
+    if ((this.wxP?.kind || null) !== want) {
+      if (this.wxP) { this.scene.remove(this.wxP.obj); this.wxP.obj.geometry.dispose(); this.wxP = null; }
+      if (want) {
+        const n = want === 'rain' ? 1400 : want === 'snow' ? 1100 : 600, X = PLAN_W / 2 + 6, Z = PLAN_D / 2 + 6, H = 14;
+        const p = new Float32Array(n * (want === 'rain' ? 6 : 3)), seed = [];
+        for (let i = 0; i < n; i++) seed.push([(Math.random() * 2 - 1) * X, Math.random() * H, (Math.random() * 2 - 1) * Z, Math.random() * 6.28]);
+        const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3));
+        const obj = want === 'rain' ? new T.LineSegments(g, new T.LineBasicMaterial({ color: 0xa9c2de, transparent: true, opacity: 0.5, depthWrite: false }))
+          : new T.Points(g, new T.PointsMaterial({ color: 0xffffff, size: want === 'snow' ? 0.09 : 0.06, transparent: true, opacity: want === 'snow' ? 0.9 : 0.8, depthWrite: false }));
+        obj.frustumCulled = false; this.scene.add(obj); this.wxP = { kind: want, obj, seed, X, Z, H };
+      }
+    }
+    if (!this.wxP) return false;
+    const P = this.wxP, a = P.obj.geometry.attributes.position.array, amt = want === 'rain' ? W.rain : want === 'snow' ? W.snow : W.hail;
+    const r = Math.PI / 180, wd = (W.windDir + 180) * r, wv = W.wind * (want === 'snow' ? 0.5 : 0.25), vx = Math.sin(wd) * wv, vz = -Math.cos(wd) * wv, vy = want === 'rain' ? -9 : want === 'snow' ? -0.9 : -12;
+    const shown = Math.floor(P.seed.length * Math.max(0.15, amt)), t = performance.now() / 1000;
+    for (let i = 0; i < P.seed.length; i++) {
+      const d = P.seed[i];
+      d[0] += (vx + (want === 'snow' ? Math.sin(t * 1.3 + d[3]) * 0.35 : 0)) * dt; d[1] += vy * dt; d[2] += vz * dt;
+      if (d[1] < 0) { d[1] += P.H; d[0] = (Math.random() * 2 - 1) * P.X; d[2] = (Math.random() * 2 - 1) * P.Z; }
+      const y = i < shown ? d[1] : -50;
+      if (want === 'rain') { const o = i * 6, L = 0.045; a[o] = d[0]; a[o + 1] = y; a[o + 2] = d[2]; a[o + 3] = d[0] - vx * L; a[o + 4] = y - vy * L; a[o + 5] = d[2] - vz * L; }
+      else { a[i * 3] = d[0]; a[i * 3 + 1] = y; a[i * 3 + 2] = d[2]; }
+    }
+    P.obj.geometry.attributes.position.needsUpdate = true;
+    return true;
+  }
+  // outside: the PV power now, on a tag above the modules
+  _pvTag() {
+    const on = this.exg && this.pvAt && this.pvText && (this.extK || 0) > 0.6;
+    if (!this.pvEl) { if (!on) return; const el = this.pvEl = document.createElement('div'); el.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 12px;border-radius:14px;background:rgba(15,23,42,.72);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);color:#fde68a;font:600 13px/1.2 system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.35);border:1px solid rgba(253,230,138,.35);white-space:nowrap;transition:opacity .3s'; this.vp.appendChild(el); }
+    const el = this.pvEl; el.style.opacity = on ? 1 : 0; if (!on) return;
+    if (el._t !== this.pvText) { el._t = this.pvText; el.innerHTML = `<div style="display:flex;align-items:center;gap:6px;font-size:15px"><span style="font-size:16px">☀</span>${this.pvText.replace('<span>', '</div><span style="color:#cbd5e1;font-weight:500;font-size:11px">')}`; if (!this.pvText.includes('<span>')) el.innerHTML += '</div>'; }
+    const v = this.pvAt.clone(); v.y += this.exg.position.y + (this.exParts.roof?.g.position.y || 0); v.project(this.cam);
+    const W = this.vp.clientWidth, H = this.vp.clientHeight;
+    el.style.transform = `translate(-50%,-100%) translate(${((v.x + 1) / 2 * W).toFixed(1)}px,${((1 - v.y) / 2 * H).toFixed(1)}px)`;
+  }
+
   // the camera outside: the whole house in view (from a little higher, so the roof shows)
   _extGoal() {
     const S = this.storeys, L = this.level, tops = Object.keys(S.y).map(Number).filter(l => l >= 0).map(l => S.y[l] + S.height[l]);
@@ -1134,7 +1215,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     if (this.lblLayer) { const lo = Math.max(0, 1 - k * 2.5); this.lblLayer.style.opacity = lo; this.lblLayer.style.pointerEvents = lo < 0.5 ? 'none' : ''; }
     // windows glow while their room's lights are on; the PV modules with what they make now
     for (const W of this.exWins) { const R = this.rooms[W.room]; const v = (R?.lit || 0) * 1.6; if (Math.abs(W.m.emissiveIntensity - v) > 0.01) W.m.emissiveIntensity = v; }
-    if (this.pvMat) this.pvMat.emissiveIntensity = 0.55 * (this.pvLevel || 0);
+    if (this.pvMat) this.pvMat.emissiveIntensity = 0.3 * Math.sqrt(this.pvLevel || 0);
     if (k !== k0) { this.renderer.shadowMap.needsUpdate = true; return 1; }
     return 0;
   }
@@ -2103,10 +2184,13 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     // a light's level, 0 (off) … 1 (full), from its brightness: 15 % at the lowest, so a light dimmed right down looks dim
     const lvlOf = id => { const st = c.s(id); if (st?.state !== 'on') return 0; const b = st.attributes.brightness; return b == null ? 1 : 0.15 + 0.85 * b / 255; };
     this.zbSet(this.mode === 'zigbee' ? c._zb3d?.() : null); // Zigbee mode: the devices and their links
+    this._wxSync(c);
     if (this.pvRoof?.pvEntity) { // `pv_entity` (roof): the PV power now, as a share of `pv_peak` (W or kW, as the sensor says)
       const st = c.s(this.pvRoof.pvEntity), v = Number(st?.state), kw = /kw/i.test(st?.attributes?.unit_of_measurement || '') ? v : v / 1000;
       const peak = this.pvRoof.pvPeak ? (this.pvRoof.pvPeak > 100 ? this.pvRoof.pvPeak / 1000 : this.pvRoof.pvPeak) : 8;
       const lv = isFinite(kw) ? clamp(kw / peak, 0, 1) : 0; if (Math.abs(lv - (this.pvLevel || 0)) > 0.01) { this.pvLevel = lv; this._dirty = true; }
+      const today = this.pvRoof.pvToday ? Number(c.s(this.pvRoof.pvToday)?.state) : NaN;
+      this.pvText = isFinite(kw) ? `<b>${kw < 10 ? kw.toFixed(2) : kw.toFixed(1)} kW</b>${isFinite(today) ? `<span>heute ${today.toFixed(1)} kWh</span>` : ''}` : '';
     }
     for (const id in this.rooms) {
       const R = this.rooms[id]; const r = R.r;
@@ -2291,12 +2375,14 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     this.cam.lookAt(o.target);
     mv += this._fadeWalls(k);
     mv += this._extFrame(dt);
+    if (this._wxFrame(dt)) anim = true;
 
     const day = this.day ?? 0.6;
     this.hemi.intensity = 1.05 + 0.5 * day;
     this.sun.intensity = 1.1 + 1.6 * day;
     this.sun.color.setRGB(0.65 + 0.35 * day, 0.72 + 0.26 * day, 1.0 - 0.12 * day);
     this.renderer.toneMappingExposure = 0.95 + 0.15 * day;
+    this._wxLight(dt);
 
     const warm = new T.Color(0xffb86b), lampWarm = new T.Color(0xffc27a);
     const cdiff = (a, b) => Math.abs(a.r - b.r) + Math.abs(a.g - b.g) + Math.abs(a.b - b.b);
