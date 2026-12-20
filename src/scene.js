@@ -993,7 +993,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
             const off = (q[0] - x1) * -nx + (q[1] - z1) * -nz; if (off < -0.2 || off > reach) continue;
             const a = (q[0] - x1) * dx + (q[1] - z1) * dz, b = (q[2] - x1) * dx + (q[3] - z1) * dz;
             if (Math.max(a, b) < 0 || Math.min(a, b) > len) continue;
-            ops.push({ a: Math.max(0, Math.min(a, b)), b: Math.min(len, Math.max(a, b)), y0: yOff, y1: yOff + (d.garage ? 2.25 : 2.1), door: true, garage: d.garage });
+            ops.push({ a: Math.max(0, Math.min(a, b)), b: Math.min(len, Math.max(a, b)), y0: yOff, y1: yOff + (d.garage ? 2.25 : 2.1), door: true, garage: d.garage, arch: d.arch });
           }
           for (const G of MODEL.passages || []) { // an opening with nothing in it (an archway)
             if (G.level !== lv) continue;
@@ -1010,6 +1010,14 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
         const holes = ops.filter(o => o.y1 <= top(...pt((o.a + o.b) / 2)) - 0.05).map(o => [o.a, o.b, o.y0, o.y1]);
         const cf = (x, z) => Math.min(top(x, z), cladFrom(x, z));
         wallPiece(P, plaster, seg, y0, () => 0, cf, holes.filter(h => h[3] <= cf(...pt((h[0] + h[1]) / 2)) + 0.01));
+        // a door with `arch`: plaster fills the top corners, so the opening ends in a round arch (as in the photo)
+        for (const o of ops) if (o.arch && o.door) {
+          const w = o.b - o.a, r = w / 2, sh = new T.Shape(); sh.moveTo(0, o.y1); sh.lineTo(w, o.y1); sh.lineTo(w, o.y1 - r);
+          for (let i = 1; i <= 16; i++) { const th = Math.PI * i / 16; sh.lineTo(r + r * Math.cos(th), o.y1 - r + r * Math.sin(th)); }
+          const geo = new T.ExtrudeGeometry(sh, { depth: 0.12, bevelEnabled: false, curveSegments: 1 }); geo.translate(0, 0, -0.06);
+          const [px, pz] = pt(o.a), [wx, wz] = this.w(px + nx * (t - 0.05), pz + nz * (t - 0.05)), m = new T.Mesh(geo, plaster);
+          m.position.set(wx, y0, wz); m.rotation.y = -Math.atan2(dz, dx); m.castShadow = m.receiveShadow = true; P.g.add(m);
+        }
         wallPiece(P, clad, seg, y0, cf, (x, z) => (cladFrom(x, z) < Infinity ? top(x, z) : cf(x, z)), holes.filter(h => h[2] >= cf(...pt((h[0] + h[1]) / 2)) - 0.01));
         // what fills the holes: glass in a frame (lit from inside when the room's lights are on), a door leaf
         for (const o of ops) {

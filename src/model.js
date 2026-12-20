@@ -929,7 +929,7 @@ export function buildModel(cfg = {}, hass) {
     // at `to` slides in front of the one at `from` while it is open)
     const style = d.gate || garage ? null : d.style === 'sliding' ? 'sliding' : d.style === 'glass' ? 'glass' : null;
     return { id: d.entity || d.id || null, x, z, axis, dir, w, vx, vz, side: d.side ?? 1, main: !!d.main, level, gate: !!d.gate, garage, style, gh: d.gate ? num(d.height, null) : null,
-      seg: [x, z, rnd4(x + vx * w), rnd4(z + vz * w)] };
+      arch: !!d.arch, seg: [x, z, rnd4(x + vx * w), rnd4(z + vz * w)] };
   }).filter(Boolean);
 
   /* ---------- walls, per floor ---------- */
