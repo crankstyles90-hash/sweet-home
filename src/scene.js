@@ -764,7 +764,8 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
       cur = fade && outer ? [] : null;
       if (type === 'half') { // a low wall (kitchen bar, stair rail): `height`, else about two thirds of the wall
         const h = Math.min(WALL_H, o?.h ?? Math.max(0.5, WALL_H * 0.62));
-        add(wallMat, x1, z1, x2, z2, 0, h, t, true, over); add(capMat, x1, z1, x2, z2, h, 0.04, t + 0.01, false, over);
+        const wm2 = o?.color ? new this.T.MeshStandardMaterial({ color: new this.T.Color(o.color), roughness: 0.55 }) : wallMat, cm2 = o?.color ? new this.T.MeshStandardMaterial({ color: new this.T.Color(o.color).multiplyScalar(0.8), roughness: 0.45 }) : capMat; // `color`: e.g. a wooden stair balustrade
+        add(wm2, x1, z1, x2, z2, 0, h, o?.color ? 0.05 : t, true, over); add(cm2, x1, z1, x2, z2, h, 0.06, o?.color ? 0.09 : t + 0.01, false, over);
       } else if (type === 'glass') { // a glass partition: a thin frame at the floor and the top, glass between
         const h = Math.min(WALL_H, o?.h ?? WALL_H);
         add(frameMat, x1, z1, x2, z2, 0, 0.06, 0.07, false, over); add(glassWall, x1, z1, x2, z2, 0.06, h - 0.1, 0.03, false, over); add(frameMat, x1, z1, x2, z2, h - 0.04, 0.04, 0.07, false, over);
@@ -1358,7 +1359,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     for (let i = 0; i < pos.count; i++) { const y = pos.getY(i) / 150, c = y >= 0 ? mix(hor, zen, Math.pow(y, 0.55)) : mix(hor, gnd.clone().multiplyScalar(0.7), Math.min(1, -y * 6)); col.setXYZ(i, c.r, c.g, c.b); }
     col.needsUpdate = true;
     S.dome.material.opacity = k; S.dome.visible = k > 0.01;
-    S.gm.color.copy(this.snowOn ? mix(C(0x6b7480), C(0xe8edf2), day) : gnd); S.gm.opacity = k; S.ground.visible = k > 0.01;
+    S.gm.color.copy(this.snowOn ? mix(C(0x6b7480), C(0xe8edf2), day) : gnd); S.gm.opacity = k; S.ground.visible = k > 0.01; const tr = k < 0.999; if (S.gm.transparent !== tr) { S.gm.transparent = tr; S.gm.needsUpdate = true; } // opaque, it is drawn first and a stairwell below the floor shows through it
     S.stars.material.opacity = k * night * (1 - cl); S.stars.visible = S.stars.material.opacity > 0.01;
     if (this.gridM) this.gridM.material.opacity = 1 - k;
     if (this.scene.fog) this.scene.fog.color.copy(hor);
