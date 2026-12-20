@@ -1040,7 +1040,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
         for (const k of [0, 1, 2, 0, 2, 3]) { pos.push(pts[k][0], pts[k][1], pts[k][2]); uv.push(pts[k][3], pts[k][4]); }
       }
       const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); geo.computeVertexNormals();
-      const roofM = mat(P, { color: 0xffffff, map: tileTex, roughness: 0.75, metalness: 0.1, side: T.DoubleSide });
+      const roofM = mat(P, { color: 0xffffff, map: tileTex, roughness: 0.75, metalness: 0.1, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 }); // pushed back a little: what lies on it (PV, skylights) wins on phones' coarser depth
       const rm = new T.Mesh(geo, roofM); rm.castShadow = true; rm.receiveShadow = true; P.g.add(rm);
       // the dormers' cheeks, under their flat tops, in the dark cladding
       const cladM = mat(P, { color: 0x3b4047, roughness: 0.55, metalness: 0.35, side: T.DoubleSide });
@@ -1060,20 +1060,20 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
         }
       }
       for (const [a, bb, c, d] of R.skylights) { // glass lying in the slope
-        const glass = mat(P, { color: 0x24384a, roughness: 0.05, metalness: 0.3, emissive: 0xffb45c, emissiveIntensity: 0 });
-        const pts = [[a, bb], [c, bb], [c, d], [a, d]].map(([x, z]) => { const [wx, wz] = this.w(x, z); return [wx, y0 + roofTop(roofs, R.level, x, z, wallH) + 0.07, wz]; });
-        const g3 = new T.BufferGeometry(); g3.setAttribute('position', new T.Float32BufferAttribute([0, 1, 2, 0, 2, 3].flatMap(k => pts[k]), 3)); g3.computeVertexNormals();
-        P.g.add(new T.Mesh(g3, glass));
+        const glass = mat(P, { color: 0x6f8fae, roughness: 0.04, metalness: 0.55, emissive: 0xffb45c, emissiveIntensity: 0, side: T.DoubleSide }), fr = mat(P, { color: 0xa7adb5, roughness: 0.5, metalness: 0.4, side: T.DoubleSide });
+        const quad = (m, e, up) => { const pts = [[a - e, bb - e], [c + e, bb - e], [c + e, d + e], [a - e, d + e]].map(([x, z]) => { const [wx, wz] = this.w(x, z); return [wx, y0 + roofTop(roofs, R.level, x, z, wallH) + up, wz]; });
+          const g3 = new T.BufferGeometry(); g3.setAttribute('position', new T.Float32BufferAttribute([0, 1, 2, 0, 2, 3].flatMap(k => pts[k]), 3)); g3.computeVertexNormals(); P.g.add(new T.Mesh(g3, m)); };
+        quad(fr, 0.07, 0.11); quad(glass, 0, 0.15); // a light frame, the glass inside it
         const room = roomAt(R.level, (a + c) / 2, (bb + d) / 2); if (room) this.exWins.push({ m: glass, room });
       }
       // a module's length runs down the slope: across the plan it is shorter (by the slope's cosine); on a dormer's flat top it isn't
       const pvMods = R.pv.flatMap(f => { const cx = (f[0] + f[2]) / 2, cz = (f[1] + f[3]) / 2, flat = R.dormers.some(([a, b2, c, d]) => cx >= a && cx <= c && cz >= b2 && cz <= d), tn = R.tan[((X ? cz : cx) < R.at) ? 0 : 1]; return pvModules(R, f, R.skylights, 1.13, 1.72 * (flat ? 1 : Math.cos(Math.atan(tn)))); });
       if (pvMods.length) {
-        const pvM = this.pvMat = mat(P, { color: 0xffffff, map: pvTex, roughness: 0.22, metalness: 0.15, emissive: 0x2f6bff, emissiveIntensity: 0 });
+        const pvM = this.pvMat = mat(P, { color: 0xffffff, map: pvTex, roughness: 0.22, metalness: 0.15, side: T.DoubleSide, emissive: 0x2f6bff, emissiveIntensity: 0 });
         this.pvRoof = R;
         const pp = [], pu = [];
         for (const [a, bb, c, d] of pvMods) {
-          const pts = [[a, bb, 0, 0], [c, bb, 1, 0], [c, d, 1, 1], [a, d, 0, 1]].map(([x, z, uu, vv]) => { const [wx, wz] = this.w(x, z); return [wx, y0 + roofTop(roofs, R.level, x, z, wallH) + 0.09, wz, uu, vv]; });
+          const pts = [[a, bb, 0, 0], [c, bb, 1, 0], [c, d, 1, 1], [a, d, 0, 1]].map(([x, z, uu, vv]) => { const [wx, wz] = this.w(x, z); return [wx, y0 + roofTop(roofs, R.level, x, z, wallH) + 0.14, wz, uu, vv]; });
           for (const k of [0, 1, 2, 0, 2, 3]) { pp.push(...pts[k].slice(0, 3)); pu.push(X ? pts[k][3] : pts[k][4], X ? pts[k][4] : pts[k][3]); }
         }
         const g4 = new T.BufferGeometry(); g4.setAttribute('position', new T.Float32BufferAttribute(pp, 3)); g4.setAttribute('uv', new T.Float32BufferAttribute(pu, 2)); g4.computeVertexNormals();
@@ -1120,6 +1120,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     // shows; inside, everything moves back down so the shown floor is on the ground as usual
     const L = this.level, S = this.storeys, e = k * k * (3 - 2 * k), yL = S.y[L] ?? 0, base = -yL * (1 - e);
     this.exg.visible = k > 0.001; this.exg.position.y = base;
+    const near = k > 0.5 ? 0.6 : 0.1; if (this.cam.near !== near) { this.cam.near = near; this.cam.updateProjectionMatrix(); }
     if (this.lv[L]) { this.lv[L].position.y = yL * e; this.lv[L].visible = k < 0.985; } // fully outside, the inside isn't drawn
     if (this.lv[0] && L !== 0) { this.lv[0].visible = k > 0.001; this.lv[0].position.y = base; }
     for (const l in this.lv) if (Number(l) !== L && Number(l) !== 0 && this.lv[l].position.y) this.lv[l].position.y = 0;
