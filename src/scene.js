@@ -1112,7 +1112,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
   // each frame: the way out lifts the upper floors and the roof into place and fades the shells in; the way in the reverse
   _extFrame(dt) {
     if (!this.exg) return 0;
-    if (this._extPending && this.cam.aspect) { this._extPending = false; this._extEnter(true); this._inGoal = null; }
+    if (this._extPending && this.cam.aspect) { this._extPending = false; this._extEnter(true); this._inGoal = null; this.card._extChanged?.(true); }
     const goal = this.exOut ? 1 : 0, k0 = this.extK ?? 0;
     let k = k0 + (goal - k0) * Math.min(1, dt * 2.6); if (Math.abs(goal - k) < 0.003) k = goal;
     this.extK = k;
