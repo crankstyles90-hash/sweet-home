@@ -932,11 +932,12 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     const mat = (P, o, Cl = T.MeshStandardMaterial) => { const m = new Cl({ ...o }); m.userData.op0 = o.opacity ?? 1; m.userData.tr0 = !!o.transparent; P.mats.push(m); return m; };
     const tex = (w, h, draw, rx = 1, ry = 1) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const x = new T.CanvasTexture(c); x.wrapS = x.wrapT = T.RepeatWrapping; x.repeat.set(rx, ry); x.colorSpace = T.SRGBColorSpace; x.anisotropy = 4; return x; };
     const tileTex = tex(64, 64, (g, w, h) => { g.fillStyle = '#5a6069'; g.fillRect(0, 0, w, h); g.fillStyle = '#41464e'; g.fillRect(0, h - 9, w, 9); g.fillStyle = '#4c525a'; g.fillRect(w / 2 - 1, 0, 2, h - 9); });
-    const pvTex = tex(128, 192, (g, w, h) => { g.fillStyle = '#b8bec8'; g.fillRect(0, 0, w, h); g.fillStyle = '#0d1424'; g.fillRect(5, 5, w - 10, h - 10); g.strokeStyle = 'rgba(110,140,200,.6)'; g.lineWidth = 1; for (let i = 1; i < 6; i++) { g.beginPath(); g.moveTo(3 + i * (w - 6) / 6, 3); g.lineTo(3 + i * (w - 6) / 6, h - 3); g.stroke(); } for (let j = 1; j < 10; j++) { g.beginPath(); g.moveTo(3, 3 + j * (h - 6) / 10); g.lineTo(w - 3, 3 + j * (h - 6) / 10); g.stroke(); } });
+    const pvTex = tex(128, 192, (g, w, h) => { g.fillStyle = '#3a3f46'; g.fillRect(0, 0, w, h); g.fillStyle = '#0b0f17'; g.fillRect(4, 4, w - 8, h - 8); g.strokeStyle = 'rgba(70,85,110,.55)'; g.lineWidth = 1; for (let i = 1; i < 6; i++) { g.beginPath(); g.moveTo(3 + i * (w - 6) / 6, 3); g.lineTo(3 + i * (w - 6) / 6, h - 3); g.stroke(); } for (let j = 1; j < 10; j++) { g.beginPath(); g.moveTo(3, 3 + j * (h - 6) / 10); g.lineTo(w - 3, 3 + j * (h - 6) / 10); g.stroke(); } });
     const roomsOf = l => ROOMS.filter(r => r.level === l && !r.outdoor);
     const rectsOf = l => roomsOf(l).flatMap(r => r.rects);
     const roomAt = (l, x, z) => roomsOf(l).find(r => inRects(r.rects, x, z))?.id;
     const levels = Object.keys(S.y).map(Number).filter(l => l >= 0 && rectsOf(l).length).sort((a, b) => a - b);
+    { const all = levels.flatMap(rectsOf); this.exBox = [Math.min(...all.map(r => r[0])), Math.min(...all.map(r => r[1])), Math.max(...all.map(r => r[2])), Math.max(...all.map(r => r[3]))]; } // what the outside view frames: the buildings
     const roofOf = l => roofs.find(R => R.level === l);
     const box = rs => [Math.min(...rs.map(r => r[0])), Math.min(...rs.map(r => r[1])), Math.max(...rs.map(r => r[2])), Math.max(...rs.map(r => r[3]))];
     // what a roof covers: its floor's rooms, and the walls of the floor under it that stand in that box
@@ -961,12 +962,12 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     for (const l of levels) {
       const P = part(l), y0 = S.y[l], H = S.height[l], R = roofOf(l), Ra = roofOf(l + 1), up = rectsOf(l + 1), Rb = Ra && roofBox(Ra);
       const plaster = mat(P, { color: 0xf1eee8, roughness: 0.97 }), clad = mat(P, { color: 0x3b4047, roughness: 0.55, metalness: 0.35 });
-      const frame = mat(P, { color: 0x6b4529, roughness: 0.7 }), wood = mat(P, { color: 0x8a5a33, roughness: 0.75 });
+      const frame = mat(P, { color: 0x6b4529, roughness: 0.7 }), wood = mat(P, { color: 0x8a5a33, roughness: 0.75 }); const frameLight = mat(P, { color: 0xe4e7eb, roughness: 0.5 });
       const inDormer = (Rr, x, z) => Rr && Rr.dormers.some(([a, b, c, d]) => x >= a && x <= c && z >= b && z <= d);
       // the top of this floor's outer wall at (x, z): its own height; under a roof, the roof; a wall the floor above
       // stands back from (under its roof) goes on up to that roof
       const top = (x, z) => R ? roofTop(roofs, l, x, z, wallH) - ROOF_T * 0.5 : Ra && !inRects(up, x, z) && inRects([Rb], x, z) ? Math.max(H, S.y[l + 1] - y0 + roofTop(roofs, l + 1, x, z, wallH) - ROOF_T * 0.5) : H;
-      const cladFrom = (x, z) => (R && inDormer(R, x, z) ? wallH * 0.62 : Ra && inDormer(Ra, x, z) && !inRects(up, x, z) ? S.y[l + 1] - y0 + 0.35 : Infinity);
+      const cladFrom = (x, z) => (R && inDormer(R, x, z) ? 0 : Ra && inDormer(Ra, x, z) && !inRects(up, x, z) ? S.y[l + 1] - y0 + 0.35 : Infinity); // a dormer's front: clad all the way down to the roof
       for (const seg of outline(rectsOf(l))) {
         const [x1, z1, x2, z2, nx, nz] = seg, len = Math.hypot(x2 - x1, z2 - z1), dx = (x2 - x1) / len, dz = (z2 - z1) / len;
         // windows and doors on this run (and, where the wall goes up to the roof above, the upper floor's ones just behind it)
@@ -1001,17 +1002,18 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
         // what fills the holes: glass in a frame (lit from inside when the room's lights are on), a door leaf
         for (const o of ops) {
           if (o.y1 > top(...pt((o.a + o.b) / 2)) - 0.05) continue;
-          const w = o.b - o.a, [cx, cz] = pt((o.a + o.b) / 2), rot = -Math.atan2(dz, dx), inX = cx + nx * 0.06, inZ = cz + nz * 0.06;
+          const w = o.b - o.a, [cx, cz] = pt((o.a + o.b) / 2), rot = -Math.atan2(dz, dx), inX = cx + nx * (t - 0.13), inZ = cz + nz * (t - 0.13); // set 13 cm back from the wall's outer face
           if (o.win) {
-            const g = mat(P, { color: 0x1d2a36, roughness: 0.08, metalness: 0.2, emissive: 0xffb45c, emissiveIntensity: 0, transparent: true, opacity: 0.92 });
+            const g = mat(P, { color: 0x4d6a85, roughness: 0.06, metalness: 0.55, emissive: 0xffb45c, emissiveIntensity: 0, transparent: true, opacity: 0.95 }); // glass: the sky in it
             boxAt(P, g, inX, inZ, y0 + o.y0, w, o.y1 - o.y0, 0.04, rot);
-            for (const [fw, fh, fy, fs] of [[w + 0.1, 0.07, o.y0 - 0.07, 0], [w + 0.1, 0.07, o.y1, 0], [0.07, o.y1 - o.y0, o.y0, -w / 2 - 0.035], [0.07, o.y1 - o.y0, o.y0, w / 2 + 0.035]]) boxAt(P, frame, inX + dx * fs + nx * 0.02, inZ + dz * fs + nz * 0.02, y0 + fy, fw, fh, 0.09, rot);
-            if (w > 0.9) boxAt(P, frame, inX + nx * 0.02, inZ + nz * 0.02, y0 + o.y0, 0.06, o.y1 - o.y0, 0.07, rot); // the middle post
-            boxAt(P, frame, cx + nx * 0.2, cz + nz * 0.2, y0 + o.y0 - 0.08, w + 0.16, 0.05, 0.14, rot); // sill outside
+            const fm = o.y0 >= cf(cx, cz) - 0.01 ? frameLight : frame; // in a dormer's dark cladding: light frames (as on the photos)
+            for (const [fw, fh, fy, fs] of [[w + 0.1, 0.07, o.y0 - 0.07, 0], [w + 0.1, 0.07, o.y1, 0], [0.07, o.y1 - o.y0, o.y0, -w / 2 - 0.035], [0.07, o.y1 - o.y0, o.y0, w / 2 + 0.035]]) boxAt(P, fm, inX + dx * fs + nx * 0.02, inZ + dz * fs + nz * 0.02, y0 + fy, fw, fh, 0.09, rot);
+            if (w > 0.9) boxAt(P, fm, inX + nx * 0.02, inZ + nz * 0.02, y0 + o.y0, 0.06, o.y1 - o.y0, 0.07, rot); // the middle post
+            boxAt(P, fm, cx + nx * (t + 0.02), cz + nz * (t + 0.02), y0 + o.y0 - 0.08, w + 0.16, 0.05, 0.16, rot); // sill outside
             if (o.room) this.exWins.push({ m: g, room: o.room });
           } else {
-            const leaf = o.garage ? mat(P, { color: 0xa0683a, roughness: 0.8, map: tex(32, 64, (g2, W2, H2) => { g2.fillStyle = '#a0683a'; g2.fillRect(0, 0, W2, H2); g2.fillStyle = '#7d4f2b'; for (let i = 0; i < W2; i += 4) g2.fillRect(i, 0, 1, H2); }, Math.max(1, Math.round(w * 3)), 1) }) : wood;
-            boxAt(P, leaf, cx + nx * 0.04, cz + nz * 0.04, y0 + o.y0, w, o.y1 - o.y0, 0.06, rot);
+            const leaf = o.garage ? mat(P, { color: 0xffffff, roughness: 0.8, map: tex(32, 64, (g2, W2, H2) => { g2.fillStyle = '#c08550'; g2.fillRect(0, 0, W2, H2); g2.fillStyle = '#9a6538'; for (let i = 0; i < W2; i += 4) g2.fillRect(i, 0, 1, H2); }, Math.max(1, Math.round(w * 3)), 1) }) : wood;
+            boxAt(P, leaf, cx + nx * (t - 0.1), cz + nz * (t - 0.1), y0 + o.y0, w, o.y1 - o.y0, 0.06, rot);
           }
         }
       }
@@ -1049,7 +1051,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
         const topY = (dh ?? wallH + 0.15) + ROOF_T, [du0, du1, dv0, dv1] = X ? [a, c, bb, d] : [bb, d, a, c];
         for (const u of [du0, du1]) {
           const side = dv0 < R.at ? 0 : 1, tan = R.tan[side], vMeet = R.at + (side ? 1 : -1) * Math.max(0, (R.height + ROOF_T - topY) / tan);
-          const vFar = side ? Math.min(dv1, vMeet) : Math.max(dv0, vMeet), vNear = side ? b[X ? 3 : 2] + t : b[X ? 1 : 0] - t;
+          const vFar = side ? Math.min(dv1, vMeet) : Math.max(dv0, vMeet), vNear = side ? Math.min(dv1, b[X ? 3 : 2] + t) : Math.max(dv0, b[X ? 1 : 0] - t); // from the dormer's front back to where it meets the slope
           const sh = new T.Shape(); // in (v, y): from the slope at the wall up to the flat top, back to where they meet
           const yS = v => R.height + ROOF_T - Math.abs(v - R.at) * tan;
           sh.moveTo(vNear, Math.max(0, yS(vNear))); sh.lineTo(vNear, topY); sh.lineTo(vFar, topY); sh.lineTo(vNear, Math.max(0, yS(vNear)));
@@ -1060,11 +1062,24 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
           P.g.add(m2);
         }
       }
+      { // the gutters along the eaves (both sides)
+        const gm = mat(P, { color: 0xc9ced4, roughness: 0.45, metalness: 0.5 });
+        for (const v of [v0, v1]) {
+          const y = hy((u0 + u1) / 2, v) - 0.1, [x1, z1] = P2(u0, v), [x2, z2] = P2(u1, v), [wx, wz] = this.w((x1 + x2) / 2, (z1 + z2) / 2);
+          const g5 = new T.Mesh(new T.CylinderGeometry(0.07, 0.07, u1 - u0, 10), gm); g5.rotation.z = Math.PI / 2; if (!X) g5.rotation.y = Math.PI / 2; g5.position.set(wx, y, wz); g5.castShadow = true; P.g.add(g5);
+        }
+      }
       for (const [a, bb, c, d] of R.skylights) { // glass lying in the slope
-        const glass = mat(P, { color: 0x6f8fae, roughness: 0.04, metalness: 0.55, emissive: 0xffb45c, emissiveIntensity: 0, side: T.DoubleSide }), fr = mat(P, { color: 0xa7adb5, roughness: 0.5, metalness: 0.4, side: T.DoubleSide });
+        const glass = mat(P, { color: 0x3e5873, roughness: 0.04, metalness: 0.6, emissive: 0xffb45c, emissiveIntensity: 0, side: T.DoubleSide }), fr = mat(P, { color: 0xa7adb5, roughness: 0.5, metalness: 0.4, side: T.DoubleSide });
         const quad = (m, e, up) => { const pts = [[a - e, bb - e], [c + e, bb - e], [c + e, d + e], [a - e, d + e]].map(([x, z]) => { const [wx, wz] = this.w(x, z); return [wx, y0 + roofTop(roofs, R.level, x, z, wallH) + up, wz]; });
           const g3 = new T.BufferGeometry(); g3.setAttribute('position', new T.Float32BufferAttribute([0, 1, 2, 0, 2, 3].flatMap(k => pts[k]), 3)); g3.computeVertexNormals(); P.g.add(new T.Mesh(g3, m)); };
         quad(fr, 0.07, 0.11); quad(glass, 0, 0.15); // a light frame, the glass inside it
+        { // its roller shutter, part way down (the top third, grey)
+          const X2 = R.ridge === 'x', top = X2 ? (Math.abs(bb - R.at) < Math.abs(d - R.at) ? 'lo' : 'hi') : (Math.abs(a - R.at) < Math.abs(c - R.at) ? 'lo' : 'hi'), sm = mat(P, { color: 0x8d939b, roughness: 0.6, side: T.DoubleSide });
+          const cut = X2 ? (top === 'lo' ? [a, bb, c, bb + (d - bb) * 0.38] : [a, d - (d - bb) * 0.38, c, d]) : (top === 'lo' ? [a, bb, a + (c - a) * 0.38, d] : [c - (c - a) * 0.38, bb, c, d]);
+          const pts = [[cut[0], cut[1]], [cut[2], cut[1]], [cut[2], cut[3]], [cut[0], cut[3]]].map(([x, z]) => { const [wx, wz] = this.w(x, z); return [wx, y0 + roofTop(roofs, R.level, x, z, wallH) + 0.17, wz]; });
+          const g6 = new T.BufferGeometry(); g6.setAttribute('position', new T.Float32BufferAttribute([0, 1, 2, 0, 2, 3].flatMap(k => pts[k]), 3)); g6.computeVertexNormals(); P.g.add(new T.Mesh(g6, sm));
+        }
         const room = roomAt(R.level, (a + c) / 2, (bb + d) / 2); if (room) this.exWins.push({ m: glass, room });
       }
       // a module's length runs down the slope: across the plan it is shorter (by the slope's cosine); on a dormer's flat top it isn't
@@ -1173,8 +1188,9 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
   _extGoal() {
     const S = this.storeys, L = this.level, tops = Object.keys(S.y).map(Number).filter(l => l >= 0).map(l => S.y[l] + S.height[l]);
     const roofTopY = Math.max(...tops, ...this._roofs().map(R => (S.y[R.level] ?? 0) + R.height + ROOF_T + 0.8));
-    const tv = Math.tan(this.cam.fov * Math.PI / 360), a = this.cam.aspect, span = Math.hypot(PLAN_W, PLAN_D) / 2 + 1;
-    return { phi: 1.08, radius: clamp(span / Math.min(tv, tv * a) * 1.05, 8, SPAN * 5), target: new this.T.Vector3(0, roofTopY / 2.4, 0) };
+    const B = this.exBox || [0, 0, PLAN_W, PLAN_D], [cx, cz] = this.w((B[0] + B[2]) / 2, (B[1] + B[3]) / 2);
+    const tv = Math.tan(this.cam.fov * Math.PI / 360), a = this.cam.aspect, span = Math.hypot(B[2] - B[0], B[3] - B[1]) / 2 + 1.5;
+    return { phi: 1.08, radius: clamp(span / Math.min(tv, tv * a) * 1.0, 8, SPAN * 5), target: new this.T.Vector3(cx, roofTopY / 2.4, cz) };
   }
   _extEnter(snap) {
     const g = this.goal; this._inGoal = { theta: g.theta, phi: g.phi, radius: g.radius, target: g.target.clone() };
@@ -1215,7 +1231,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     if (this.lblLayer) { const lo = Math.max(0, 1 - k * 2.5); this.lblLayer.style.opacity = lo; this.lblLayer.style.pointerEvents = lo < 0.5 ? 'none' : ''; }
     // windows glow while their room's lights are on; the PV modules with what they make now
     for (const W of this.exWins) { const R = this.rooms[W.room]; const v = (R?.lit || 0) * 1.6; if (Math.abs(W.m.emissiveIntensity - v) > 0.01) W.m.emissiveIntensity = v; }
-    if (this.pvMat) this.pvMat.emissiveIntensity = 0.3 * Math.sqrt(this.pvLevel || 0);
+    if (this.pvMat) this.pvMat.emissiveIntensity = 0.18 * Math.sqrt(this.pvLevel || 0);
     if (k !== k0) { this.renderer.shadowMap.needsUpdate = true; return 1; }
     return 0;
   }
