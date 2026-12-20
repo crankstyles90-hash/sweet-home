@@ -1450,7 +1450,11 @@ export function buildModel(cfg = {}, hass) {
     // `roof`: in the plan's coordinates, shifted like everything else (the plan starts at 0, 0)
     roofs: roofsOf(house.roof).map(R => ({ ...R, at: R.at - (R.ridge === 'x' ? oz : ox), dormers: R.dormers.map(([a, b, c, d, ...h]) => [sx(a), sz(b), sx(c), sz(d), ...h]), skylights: R.skylights.map(([a, b, c, d]) => [sx(a), sz(b), sx(c), sz(d)]), pv: R.pv.map(([a, b, c, d]) => [sx(a), sz(b), sx(c), sz(d)]), ...(R.chimney ? { chimney: [sx(R.chimney[0]), sz(R.chimney[1])] } : {}) })),
     wallH: num(house.wall_height, 1.35),
-    floorH: isNum(house.floor_height) ? Math.max(1.8, Number(house.floor_height)) : null, // `floor_height` (outside view): floor to floor
+    floorH: isNum(house.floor_height) ? Math.max(1.8, Number(house.floor_height)) : null,
+    // `covers` (outside view): roller shutters and opening roof windows, each by its entity and a point near its window
+    covers: arr(house.covers).filter(c => c && typeof c.entity === 'string' && Array.isArray(c.at) && c.at.slice(0, 2).every(isNum)).map(c => ({ entity: c.entity, at: [sx(c.at[0]), sz(c.at[1])], level: isNum(c.level) ? Number(c.level) : null, kind: c.kind === 'window' ? 'window' : 'shutter' })),
+    // `cameras` (outside view): a camera drawn on the wall, tap it for its picture
+    cameras: arr(house.cameras).filter(c => c && isNum(c.x) && isNum(c.z)).map(c => ({ ...c, x: sx(c.x), z: sz(c.z), y: isNum(c.y) ? Number(c.y) : 2.4, kind: c.kind === 'doorbell' ? 'doorbell' : 'camera' })), // `floor_height` (outside view): floor to floor
     title: cfg.title || 'My Home', auto, has, hasMS,
     gltf: house.type === 'gltf' ? { url: house.url, scale: num(house.scale, 1), rotation: num(house.rotation, 0), offset: house.offset || [0, 0, 0], rooms: house.mesh_rooms || {} } : null,
     // the tab bar's order (`tab_order`: tab keys; the tabs it doesn't name keep their place after the named ones)
