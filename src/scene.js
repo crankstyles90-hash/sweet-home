@@ -359,6 +359,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace;
     const m = new T.Mesh(new T.PlaneGeometry(Math.max(64, SPAN * 4), Math.max(64, SPAN * 4)), new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
     m.rotation.x = -Math.PI / 2; m.position.y = -0.25; m.renderOrder = -3; this.scene.add(m);
+    this.gridM = m;
     // base slab: drawn first and without depth, so a stairwell going down below the floor shows through it
     const slab = new T.Mesh(new T.BoxGeometry(PLAN_W + 0.6, 0.5, PLAN_D + 0.6), new T.MeshStandardMaterial({ color: 0x1b2337, roughness: 0.9, depthWrite: false }));
     slab.position.set(PLAN_W / 2 - CX, -0.27, PLAN_D / 2 - CZ); slab.receiveShadow = true; slab.renderOrder = -2; this.scene.add(slab);
@@ -1319,6 +1320,42 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     this.card._extChanged?.(this.exOut); this._dirty = true;
   }
   // each frame: the way out lifts the upper floors and the roof into place and fades the shells in; the way in the reverse
+  // outside: a real sky (day blue, golden at sunrise / sunset, night with stars) and the ground, from the sun and the clouds
+  _skyFrame(dt) {
+    const T = this.T, k = this.extK || 0;
+    if (!this.sky) {
+      if (k < 0.01) return 0;
+      const geo = new T.SphereGeometry(150, 32, 16), n = geo.attributes.position.count; geo.setAttribute('color', new T.Float32BufferAttribute(new Float32Array(n * 3), 3));
+      const dome = new T.Mesh(geo, new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide, transparent: true, opacity: 0, depthWrite: false, fog: false, toneMapped: false })); dome.renderOrder = -10; dome.frustumCulled = false;
+      const gm = new T.MeshStandardMaterial({ color: 0x6f8f4e, roughness: 1, transparent: true, opacity: 0, depthWrite: false }), ground = new T.Mesh(new T.PlaneGeometry(300, 300), gm);
+      ground.rotation.x = -Math.PI / 2; ground.position.y = -0.04; ground.renderOrder = -4; ground.receiveShadow = true;
+      const sp = []; for (let i = 0; i < 500; i++) { const u = Math.random() * 6.283, v = 0.08 + Math.random() * 1.45, r = 140; sp.push(Math.cos(u) * Math.cos(v) * r, Math.sin(v) * r, Math.sin(u) * Math.cos(v) * r); }
+      const sg = new T.BufferGeometry(); sg.setAttribute('position', new T.Float32BufferAttribute(sp, 3));
+      const stars = new T.Points(sg, new T.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false, toneMapped: false })); stars.renderOrder = -9; stars.frustumCulled = false;
+      this.scene.add(dome, ground, stars); this.sky = { dome, ground, gm, stars, key: '' };
+    }
+    const S = this.sky, el = this.sunAt?.el ?? ((this.day ?? 0.6) * 24 - 6), cl = 1 - (this._wxSun ?? 1); // cl: 0 clear … ~0.7 overcast
+    const day = Math.max(0, Math.min(1, (el + 4) / 16)), night = Math.max(0, Math.min(1, (-el - 2) / 8)), gold = Math.max(0, 1 - Math.abs(el - 3) / 9) * (1 - cl);
+    // daylight outside is brighter and whiter than the cosy blue of the rooms
+    const nk = k * night; this.hemi.intensity *= 1 - 0.6 * nk; this.sun.intensity *= 1 - 0.75 * nk; this.renderer.toneMappingExposure -= 0.2 * nk; // night: the house goes dark, lit windows stand out
+    const b = k * day * (1 - cl * 0.5); this.hemi.intensity *= 1 + 0.9 * b; this.sun.intensity *= 1 + 0.35 * b; this.renderer.toneMappingExposure += 0.3 * b;
+    this.hemi.color.setHex(0xbfd4ff).lerp(new T.Color(0xf4f7ff), b); this.hemi.groundColor.setHex(0x1a1f2e).lerp(new T.Color(0x5b6b45), b);
+    if (gold > 0.05 && k > 0.01) this.sun.color.lerp(new T.Color(0xffa860), gold * k * 0.7);
+    const key = [k.toFixed(2), el.toFixed(0), cl.toFixed(2), this.snowOn ? 1 : 0].join('|'); if (key === S.key) return 0; S.key = key;
+    const C = h => new T.Color(h), mix = (a, b, t) => a.clone().lerp(b, Math.max(0, Math.min(1, t)));
+    let zen = mix(C(0x07101f), C(0x3a7fd8), day), hor = mix(C(0x15213a), C(0xcfe6fb), day);
+    hor = mix(hor, C(0xf3a35f), gold * 0.85); zen = mix(zen, C(0x34507e), gold * 0.4);
+    const grey = mix(C(0x101826), C(0x9aa6b4), day); zen = mix(zen, grey, cl); hor = mix(hor, mix(C(0x1b2433), C(0xc8cfd8), day), cl);
+    const pos = S.dome.geometry.attributes.position, col = S.dome.geometry.attributes.color, gnd = mix(C(0x0d1410), C(0x7a9a52), day * (1 - cl * 0.3));
+    for (let i = 0; i < pos.count; i++) { const y = pos.getY(i) / 150, c = y >= 0 ? mix(hor, zen, Math.pow(y, 0.55)) : mix(hor, gnd.clone().multiplyScalar(0.7), Math.min(1, -y * 6)); col.setXYZ(i, c.r, c.g, c.b); }
+    col.needsUpdate = true;
+    S.dome.material.opacity = k; S.dome.visible = k > 0.01;
+    S.gm.color.copy(this.snowOn ? mix(C(0x6b7480), C(0xe8edf2), day) : gnd); S.gm.opacity = k; S.ground.visible = k > 0.01;
+    S.stars.material.opacity = k * night * (1 - cl); S.stars.visible = S.stars.material.opacity > 0.01;
+    if (this.gridM) this.gridM.material.opacity = 1 - k;
+    if (this.scene.fog) this.scene.fog.color.copy(hor);
+    this._dirty = true; return 0;
+  }
   // the doorbell rings: go outside, turn round to the door and let it pulse (`open`: also show its picture)
   _ringing() {
     const T = this.T, R = this.exRing; if (!R) return; R.t = 25; this._dirty = true;
@@ -2605,6 +2642,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     this.sun.color.setRGB(0.65 + 0.35 * day, 0.72 + 0.26 * day, 1.0 - 0.12 * day);
     this.renderer.toneMappingExposure = 0.95 + 0.15 * day;
     this._wxLight(dt);
+    if (this._skyFrame(dt)) anim = true;
 
     const warm = new T.Color(0xffb86b), lampWarm = new T.Color(0xffc27a);
     const cdiff = (a, b) => Math.abs(a.r - b.r) + Math.abs(a.g - b.g) + Math.abs(a.b - b.b);
