@@ -1270,13 +1270,18 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
   _tagsFrame() {
     if (!this.tagList?.length) return;
     if (!this.tagEl) { const el = this.tagEl = document.createElement('div'); el.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden'; this.vp.appendChild(el); }
-    const W = this.vp.clientWidth, H = this.vp.clientHeight, v = new this.T.Vector3(), k = this.extK || 0;
+    const W = this.vp.clientWidth, H = this.vp.clientHeight, v = new this.T.Vector3(), k = this.extK || 0, now = performance.now();
+    // outside: a tag hides behind the house (checked a few times a second, not every frame)
+    const occ = k > 0.7 && this.exg && now - (this._occT || 0) > 250 ? (this._occT = now, this._occR ||= new this.T.Raycaster()) : null;
     for (const t of this.tagList) {
       if (!t.el) { t.el = document.createElement('span'); t.el.textContent = t.text; t.el.style.cssText = 'position:absolute;left:0;top:0;padding:1px 6px;border-radius:7px;background:rgba(15,23,42,.55);color:rgba(226,232,240,.85);font:500 10px/1.4 system-ui,sans-serif;white-space:nowrap;transition:opacity .25s;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)'; this.tagEl.appendChild(t.el); }
       const show = (t.where === 'out' ? k > 0.7 : k < 0.3) && this._shown(t.obj);
       if (!show) { if (t.el.style.opacity !== '0') t.el.style.opacity = '0'; continue; }
-      t.obj.getWorldPosition(v); v.y += t.up; v.project(this.cam);
-      if (v.z > 1) { t.el.style.opacity = '0'; continue; }
+      t.obj.getWorldPosition(v); v.y += t.up;
+      if (t.where === 'out' && occ) { const d = v.distanceTo(this.cam.position); occ.set(this.cam.position, v.clone().sub(this.cam.position).normalize()); occ.far = d - 0.9; // what sits right by it (eaves over a camera) does not hide it
+        t.hid = occ.intersectObject(this.exg, true).some(h => h.object.isMesh && h.object.visible && h.object.material?.colorWrite !== false && !(h.object.material?.opacity < 0.5) && !t.obj.getObjectById(h.object.id)); }
+      v.project(this.cam);
+      if (v.z > 1 || t.hid) { t.el.style.opacity = '0'; continue; }
       t.el.style.opacity = '1'; t.el.style.transform = `translate(-50%,-100%) translate(${((v.x + 1) / 2 * W).toFixed(1)}px,${((1 - v.y) / 2 * H).toFixed(1)}px)`;
     }
   }
@@ -1337,7 +1342,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
       [E.wallbox, E.hub, E.wallbox_at, 0x60a5fa], [E.heatpump, E.hub, E.heatpump_at, 0xfb923c]];
     this.flows = [];
     for (const [entity, a, b, col] of defs) { if (!entity || !a || !b) continue;
-      const A = V(a), B = V(b), M = A.clone().add(B).multiplyScalar(0.5); M.y = Math.max(A.y, B.y) + 0.6 + A.distanceTo(B) * 0.12;
+      const A = V(a), B = V(b), M = A.clone().add(B).multiplyScalar(0.5); M.y = Math.max(A.y, B.y) > 3 ? (A.y + B.y) / 2 + 0.3 : Math.max(A.y, B.y) + 0.6 + A.distanceTo(B) * 0.12; // from the roof: straight down into the house, not a fountain
       const curve = new T.QuadraticBezierCurve3(A, M, B), n = Math.max(10, Math.round(curve.getLength() * 3.2)), pos = new Float32Array(n * 3), geo = new T.BufferGeometry();
       geo.setAttribute('position', new T.BufferAttribute(pos, 3));
       const m = new T.PointsMaterial({ map: tex, color: col, size: 0.3, transparent: true, opacity: 0, depthTest: false, depthWrite: false, sizeAttenuation: true });
