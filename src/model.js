@@ -1455,6 +1455,7 @@ export function buildModel(cfg = {}, hass) {
     // `covers` (outside view): roller shutters and opening roof windows, each by its entity and a point near its window
     covers: arr(house.covers).filter(c => c && typeof c.entity === 'string' && Array.isArray(c.at) && c.at.slice(0, 2).every(isNum)).map(c => ({ entity: c.entity, at: [sx(c.at[0]), sz(c.at[1])], level: isNum(c.level) ? Number(c.level) : null, kind: c.kind === 'window' ? 'window' : 'shutter' })),
     // `props` (outside view): things that stand outside (a heat pump), `passages`: openings with no door (an archway)
+    openRooms: arr(house.open_rooms).filter(g => Array.isArray(g)).map(g => g.map(String)), // rooms with no wall between: their light shows in each other's windows
     energy: (() => { const E = house.energy; if (!E || typeof E !== 'object') return null; const o = { ...E };
       for (const k of Object.keys(E)) if ((k === 'hub' || k.endsWith('_at')) && Array.isArray(E[k]) && isNum(E[k][0]) && isNum(E[k][1])) o[k] = [sx(E[k][0]), sz(E[k][1]), isNum(E[k][2]) ? Number(E[k][2]) : 0];
       for (const k of Object.keys(E)) if (k.endsWith('_via') && Array.isArray(E[k])) o[k] = E[k].filter(q => Array.isArray(q) && isNum(q[0]) && isNum(q[1])).map(q => [sx(q[0]), sz(q[1]), isNum(q[2]) ? Number(q[2]) : 0]);

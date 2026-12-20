@@ -1032,7 +1032,9 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
             for (const [fw, fh, fy, fs] of [[w + 0.1, 0.07, o.y0 - 0.07, 0], [w + 0.1, 0.07, o.y1, 0], [0.07, o.y1 - o.y0, o.y0, -w / 2 - 0.035], [0.07, o.y1 - o.y0, o.y0, w / 2 + 0.035]]) boxAt(P, fm, inX + dx * fs + nx * 0.02, inZ + dz * fs + nz * 0.02, y0 + fy, fw, fh, 0.09, rot);
             if (w > 0.9) boxAt(P, fm, inX + nx * 0.02, inZ + nz * 0.02, y0 + o.y0, 0.06, o.y1 - o.y0, 0.07, rot); // the middle post
             boxAt(P, fm, cx + nx * (t + 0.02), cz + nz * (t + 0.02), y0 + o.y0 - 0.08, w + 0.16, 0.05, 0.16, rot); // sill outside
-            if (o.room) this.exWins.push({ m: g, room: o.room });
+            // behind the glass: a shallow box for the room, so you look in (dark by day, warm when its light is on)
+            const im = mat(P, { color: 0x1b2330, side: T.BackSide }, T.MeshBasicMaterial), ib = boxAt(P, im, inX - nx * 0.47, inZ - nz * 0.47, y0 + o.y0 - 0.02, w + 0.02, o.y1 - o.y0 + 0.04, 0.9, rot); ib.castShadow = ib.receiveShadow = false;
+            if (o.room) this.exWins.push({ m: g, room: o.room, im });
             { // its roller shutter (`covers`): slats coming down from the top, just outside the glass
               const sm = mat(P, { color: 0x6d5846, roughness: 0.7, map: slatTex }), shm = boxAt(P, sm, inX + nx * 0.05, inZ + nz * 0.05, 0, w, 1, 0.025, rot); shm.visible = false;
               const yTop = y0 + o.y1, hh = o.y1 - o.y0;
@@ -1451,9 +1453,17 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     }
     if (this.lblLayer) { const lo = Math.max(0, 1 - k * 2.5); this.lblLayer.style.opacity = lo; this.lblLayer.style.pointerEvents = lo < 0.5 ? 'none' : ''; }
     // windows glow while their room's lights are on; the PV modules with what they make now
-    for (const W of this.exWins) { const R = this.rooms[W.room]; const v = (R?.lit || 0) * 1.6; if (Math.abs(W.m.emissiveIntensity - v) > 0.01) W.m.emissiveIntensity = v; }
+    let winMv = 0;
+    for (const W of this.exWins) {
+      // an open plan (`open_rooms`): a room's window also shows the light of the rooms it is open to (a little weaker)
+      const Lof = R => R ? Math.max(R.litT || 0, R.spotT || 0, (R.stripT || 0) * 0.7, (R.tvT || 0) * 0.5) : 0; // any light in the room (its target: the rooms' own fade does not run outside)
+      let lit = Lof(this.rooms[W.room]); for (const G of MODEL.openRooms || []) if (G.includes(W.room)) for (const id of G) if (id !== W.room) lit = Math.max(lit, Lof(this.rooms[id]) * 0.75);
+      W.cur = (W.cur ?? lit) + (lit - (W.cur ?? lit)) * Math.min(1, dt * 3); if (Math.abs(W.cur - lit) > 0.005) winMv = 1; lit = W.cur; // fades in and out
+      const v = lit * (W.im ? 0.55 : 1.6); if (Math.abs(W.m.emissiveIntensity - v) > 0.01) W.m.emissiveIntensity = v;
+      if (W.im) { const o = 0.42 + 0.53 * (1 - lit), u = W.m.userData; if (Math.abs((u.op0 ?? 1) - o) > 0.01) { const r = W.m.opacity / (u.op0 || 1); u.op0 = o; W.m.opacity = o * r; } W.im.color.setHex(0x1b2330).lerp(this._warmC ||= new this.T.Color(0xffd29a), Math.min(1, lit)); } // the glass clears as the room lights up
+    }
     if (this.pvMat) this.pvMat.emissiveIntensity = 0.18 * Math.sqrt(this.pvLevel || 0);
-    let covMv = 0;
+    let covMv = winMv ? 2 : 0;
     if (this._flowFrame(dt, k)) covMv = 2;
     if (this.exRing && this.exRing.t > 0) { const R = this.exRing; R.t = Math.max(0, R.t - dt); const ph = (R.t * 1.6) % 1; R.rm.opacity = R.t > 0 ? 0.9 * (1 - ph) : 0; R.ring.scale.setScalar(1 + ph * 2.2); covMv = covMv || 2; }
     for (const O of this.exOps || []) { const dc = O.tc - O.closed, dO = O.to - O.open; if (Math.abs(dc) > 0.002 || Math.abs(dO) > 0.002) { O.closed += dc * Math.min(1, dt * 1.6); O.open += dO * Math.min(1, dt * 1.6); O.set(O.closed, O.open); covMv = 1; } }
