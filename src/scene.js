@@ -1386,10 +1386,10 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     const tex = new T.CanvasTexture(cv), G = this.flowG = new T.Group(); G.renderOrder = 90; part(0).g.add(G);
     const V = a => { const [wx, wz] = this.w(a[0], a[1]); return new T.Vector3(wx, a[2] ?? 0, wz); };
     const hub = V(E.hub), defs = [ // [entity, from, to, colour]: positive power runs from → to
-      [E.pv, E.pv_at, E.hub, 0xfacc15, E.pv_via], [E.grid, E.grid_at, E.hub, 0xf87171, E.grid_via], [E.battery, E.hub, E.battery_at, 0x34d399, E.battery_via],
-      [E.wallbox, E.hub, E.wallbox_at, 0x60a5fa, E.wallbox_via], [E.heatpump, E.hub, E.heatpump_at, 0xfb923c, E.heatpump_via]];
+      [E.pv, E.pv_at, E.hub, 0xfacc15, E.pv_via, 'pv'], [E.grid, E.grid_at, E.hub, 0xf87171, E.grid_via, 'grid'], [E.battery, E.hub, E.battery_at, 0x34d399, E.battery_via, 'battery'],
+      [E.wallbox, E.hub, E.wallbox_at, 0x60a5fa, E.wallbox_via, 'wallbox'], [E.heatpump, E.hub, E.heatpump_at, 0xfb923c, E.heatpump_via, 'heatpump']];
     this.flows = [];
-    for (const [entity, a, b, col, via] of defs) { if (!entity || !a || !b) continue;
+    for (let [entity, a, b, col, via, nm] of defs) { if (!entity || !a || !b) continue; if (nm && E[nm + '_color']) col = new T.Color(E[nm + '_color']).getHex(); // `<name>_color`: own colour
       // laid like a cable: straight runs and right angles, under the cellar ceiling between the devices (`<name>_via`: own corner points)
       const A = V(a), B = V(b), cy = N(E.cable_y, -0.4), pts = [A];
       if (Array.isArray(via) && via.length) for (const q of via) pts.push(V(q));
