@@ -1536,4 +1536,8 @@ ha-icon.pulse{animation:none;color:var(--teal)}
 :host([theme=frieren]) .sheet .ch h3,:host([theme=frieren]) .sheet h3{font-family:var(--fz-serif);font-weight:400}
 :host([theme=frieren]) .toast{background:var(--sheet);color:var(--tx);border-color:var(--fz-gold)}
 :host([theme=frieren]) .drawer{border-color:var(--fz-gold2)}
+
+:host([bare]) .stage-top,:host([bare]) .legend,:host([bare]) .hint,:host([bare]) #tabs{display:none!important}
+:host([bare]) ha-card,:host([bare]) .stage,:host([bare]) .card{background:none!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;padding:0!important}
+:host([bare]) .viewport{border:0!important;margin:0!important}
 `;

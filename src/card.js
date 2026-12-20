@@ -570,6 +570,7 @@ export class SweetHomeCard extends HTMLElement {
     const tl = tabLabels(this._config?.tab_labels); if (this.getAttribute('tablabels') !== tl) this.setAttribute('tablabels', tl); // the tab bar's labels
     const tb = tabBadge(this._config?.tab_badge); if (this.getAttribute('tabbadge') !== tb) this.setAttribute('tabbadge', tb); // its counters: top or bottom corner
     const xm = xmasOn(this._config); if (this.hasAttribute('xmas') !== xm) this.toggleAttribute('xmas', xm); // Christmas decorations (christmas.js)
+    const bare = this._config?.bare === true; if (this.hasAttribute('bare') !== bare) this.toggleAttribute('bare', bare); // `bare`: only the 3D view and its floor buttons
     const xs = xm && this.shadowRoot?.getElementById('xcss'); if (xs && !xs.textContent) xs.textContent = xmasCss(); // their pictures: only once they show
     if (xm && !this._xtipT) this._xtipT = setTimeout(() => this._xmasTip(), 2500);
     this._three?.setXmas?.(xm);
@@ -993,6 +994,7 @@ export class SweetHomeCard extends HTMLElement {
       case 'dlog': this._doorLog(t.dataset.f, t.dataset.door); break;
       case 'mode': this._setMode(t.dataset.mode); break;
       case 'exterior': this._three?.setExterior(!this._three.exOut); break;
+      case 'level-house': this._three?.setExterior(true); break;
       case 'view': if (this._three?.exOut) this._three.setExterior(false); this._three?.view(t.dataset.view); break;
       case 'startview': this._openStartView(); break; // edit mode: 📷 → the Start view sheet (panels/startview.js)
       case 'sv': this._svAct(t); break; // …its choices
@@ -1213,7 +1215,9 @@ export class SweetHomeCard extends HTMLElement {
     const el = this.$?.('lvls'), L = MODEL?.levels || []; if (!el) return;
     if (L.length < 2 || this._focus) { el.innerHTML = ''; el.style.display = 'none'; return; } // one room: no floor buttons
     el.style.display = '';
-    el.innerHTML = [...L].reverse().map(l => `<button data-act="level" data-level="${l.level}" role="tab" aria-selected="${l.level === this._level}" class="${l.level === this._level ? 'on' : ''}" title="${esc(tr(l.name, l.level))}">${l.icon ? ic(l.icon) : ''}<span>${esc(l.name.startsWith('Floor ') ? tr('Floor {0}', l.level) : tr(l.name))}</span></button>`).join('');
+    const out = !!this._three?.exOut, ext = !!this._config?.exterior && !MODEL.gltf; // `exterior`: the whole house first
+    el.innerHTML = (ext ? `<button data-act="level-house" role="tab" aria-selected="${out}" class="${out ? 'on' : ''}" title="${esc(tr('The whole house from outside'))}">${ic('mdi:home-roof')}<span>Haus</span></button>` : '')
+      + [...L].reverse().map(l => { const on = l.level === this._level && !out; return `<button data-act="level" data-level="${l.level}" role="tab" aria-selected="${on}" class="${on ? 'on' : ''}" title="${esc(tr(l.name, l.level))}">${l.icon ? ic(l.icon) : ''}<span>${esc(l.name.startsWith('Floor ') ? tr('Floor {0}', l.level) : tr(l.name))}</span></button>`; }).join('');
   }
   // where the 3D view starts: My view (saved with 📷 → Save what I see: this device's own, else its kind's; panels/startview.js),
   // else Look → per device type, else automatic (3D on a PC, the floor plan on phones and tablets)
@@ -1226,13 +1230,13 @@ export class SweetHomeCard extends HTMLElement {
     return ok(mv?.floor) ? Number(mv.floor) : ok(cfg) ? Number(cfg) : L.some(l => l.level === 0) ? 0 : L[0].level;
   }
   _setLevel(l) {
-    if (l === this._level) return;
+    if (l === this._level) { if (this._three?.exOut) this._three.setExterior(false); return; } // outside: the shown floor's button goes in
     this._level = l; this._three?.setLevel(l);
     if (this._sel && ROOM[this._sel]?.level !== l) this._select(null);
     this._renderLevels(); this._three?.sync();
   }
   // the outside view (`exterior`) went in or out: its button shows which
-  _extChanged(out) { this.shadowRoot?.querySelector('#extBtn')?.classList.toggle('on', !!out); }
+  _extChanged(out) { this.shadowRoot?.querySelector('#extBtn')?.classList.toggle('on', !!out); this._renderLevels(); }
   _select(id, keepFurn) {
     if (id && ROOM[id] && ROOM[id].level !== this._level) this._setLevel(ROOM[id].level);
     if (id !== this._sel) this._acOpen = null;
