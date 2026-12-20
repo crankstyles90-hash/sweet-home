@@ -660,7 +660,9 @@ export function roofsOf(v) {
     const rects = k => arr(r[k]).filter(q => Array.isArray(q) && q.slice(0, 4).every(isNum)).map(q => {
       const [a, b, c, d] = q.map(Number); return [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d), ...(isNum(q[4]) ? [Number(q[4])] : [])];
     });
-    out.push({ level: isNum(r.level) ? Number(r.level) : 0, ridge: r.ridge === 'z' ? 'z' : 'x', at: Number(r.at), height: Math.max(0.5, Number(r.height)), tan, dormers: rects('dormers'), skylights: rects('skylights') });
+    const ch = Array.isArray(r.chimney) && r.chimney.slice(0, 2).every(isNum) ? r.chimney.slice(0, 2).map(Number) : null;
+    out.push({ level: isNum(r.level) ? Number(r.level) : 0, ridge: r.ridge === 'z' ? 'z' : 'x', at: Number(r.at), height: Math.max(0.5, Number(r.height)), tan, dormers: rects('dormers'), skylights: rects('skylights'),
+      pv: rects('pv'), ...(typeof r.pv_entity === 'string' && r.pv_entity ? { pvEntity: r.pv_entity, pvPeak: isNum(r.pv_peak) ? Number(r.pv_peak) : null } : {}), ...(ch ? { chimney: ch } : {}) });
   }
   return out;
 }
@@ -886,7 +888,7 @@ export function buildModel(cfg = {}, hass) {
   const levels = levelIds.map(l => {
     const given = arr(house.levels).find(x => Number(x.level) === l);
     const haFloor = Object.values(R.floors).find(f => flv[f.floor_id] === l && rooms.some(r => r.level === l && R.areas[r.area]?.floor_id === f.floor_id));
-    return { level: l, name: given?.name || haFloor?.name || (l === 0 ? 'Ground floor' : l < 0 ? (l === -1 ? 'Basement' : `Basement ${-l}`) : `Floor ${l}`), icon: given?.icon || haFloor?.icon || null };
+    return { level: l, name: given?.name || haFloor?.name || (l === 0 ? 'Ground floor' : l < 0 ? (l === -1 ? 'Basement' : `Basement ${-l}`) : `Floor ${l}`), icon: given?.icon || haFloor?.icon || null, ...(isNum(given?.height) ? { height: Number(given.height) } : {}) };
   });
 
   // the lines walls stand on, per floor (room edges or your own walls, and separate walls), in any direction
@@ -1446,8 +1448,9 @@ export function buildModel(cfg = {}, hass) {
     E, rooms, walls, doors, doorInfo, furniture, badges, levels,
     plan: { W, D, CX: W / 2, CZ: D / 2 },
     // `roof`: in the plan's coordinates, shifted like everything else (the plan starts at 0, 0)
-    roofs: roofsOf(house.roof).map(R => ({ ...R, at: R.at - (R.ridge === 'x' ? oz : ox), dormers: R.dormers.map(([a, b, c, d, ...h]) => [sx(a), sz(b), sx(c), sz(d), ...h]), skylights: R.skylights.map(([a, b, c, d]) => [sx(a), sz(b), sx(c), sz(d)]) })),
+    roofs: roofsOf(house.roof).map(R => ({ ...R, at: R.at - (R.ridge === 'x' ? oz : ox), dormers: R.dormers.map(([a, b, c, d, ...h]) => [sx(a), sz(b), sx(c), sz(d), ...h]), skylights: R.skylights.map(([a, b, c, d]) => [sx(a), sz(b), sx(c), sz(d)]), pv: R.pv.map(([a, b, c, d]) => [sx(a), sz(b), sx(c), sz(d)]), ...(R.chimney ? { chimney: [sx(R.chimney[0]), sz(R.chimney[1])] } : {}) })),
     wallH: num(house.wall_height, 1.35),
+    floorH: isNum(house.floor_height) ? Math.max(1.8, Number(house.floor_height)) : null, // `floor_height` (outside view): floor to floor
     title: cfg.title || 'My Home', auto, has, hasMS,
     gltf: house.type === 'gltf' ? { url: house.url, scale: num(house.scale, 1), rotation: num(house.rotation, 0), offset: house.offset || [0, 0, 0], rooms: house.mesh_rooms || {} } : null,
     // the tab bar's order (`tab_order`: tab keys; the tabs it doesn't name keep their place after the named ones)

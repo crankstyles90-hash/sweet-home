@@ -745,6 +745,26 @@ try {
     });
     check('glass doors: a glass door swings; a sliding glass door slides its pane open (no swing) with its sensor', r.styles?.[0] === 'sliding' && r.styles[1] === 'glass' && r.slideRoll && r.slideAng === 0 && r.glassAng !== 0 && r.shut > -0.05 && r.open < -0.3 && r.rot === 0, JSON.stringify(r));
   }
+  { // exterior: the whole house from outside (a shell per floor, the closed roof with PV), its button, going in and out
+    const r = await p.evaluate(async () => {
+      const keep = JSON.stringify(card._config), c = JSON.parse(keep), wait = ms => new Promise(res => setTimeout(res, ms));
+      const top = Math.max(...card._model.levels.map(l => l.level));
+      c.exterior = 'start'; c.house.roof = { level: top, ridge: 'x', at: 3, height: 4, pitch: 45, pv: [[0, 3.3, 6, 6]] };
+      card.setConfig(c); await wait(2500);
+      const S = card._three, out = {};
+      out.built = !!S.exg && Object.keys(S.exParts).includes('roof') && S.exParts.roof.g.children.length > 1 && !!S.pvMat;
+      out.out = S.exOut === true && S.extK > 0.9 && S.exg.visible;
+      out.btn = !!card.shadowRoot.querySelector('#extBtn.on');
+      card.shadowRoot.querySelector('#extBtn').click(); await wait(2500);
+      out.in = S.exOut === false && S.extK < 0.01 && !S.exg.visible && !card.shadowRoot.querySelector('#extBtn.on');
+      card.shadowRoot.querySelector('#extBtn').click(); await wait(2500);
+      out.back = S.exOut === true && S.extK > 0.9;
+      card.setConfig(JSON.parse(keep)); await wait(1200);
+      out.gone = !card.shadowRoot.querySelector('#extBtn') && !card._three.exg;
+      return Object.values(out).every(Boolean) || JSON.stringify(out);
+    });
+    check('exterior: the house from outside (shells, roof, PV), its button goes in and back out', r === true, r);
+  }
   { // door_flash: false: an open door is shown open without the red pulse (default: it pulses)
     const r = await p.evaluate(async () => {
       const D = card._three.doors.find(x => x.d.id); if (!D) return { none: true };

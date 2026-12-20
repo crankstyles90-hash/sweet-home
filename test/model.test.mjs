@@ -1318,3 +1318,26 @@ test('Charging card: the car from the side, drawn from its body style and colour
   assert.deepEqual(Z.dormers, [[5, 1, 11, 3, 2.6]], 'ridge top to bottom: along z, the sides are left and right');
   console.log('roof form ok');
 }
+
+// exterior: floors stacked, the outline of a floor (gaps between rooms closed), the roof's top outside, PV modules, flat roofs
+{
+  const X = await import('../src/exterior.js');
+  const S = X.storeys([{ level: -1 }, { level: 0 }, { level: 1, height: 3 }], 2.75);
+  assert.deepEqual(S.y, { '-1': -2.75, 0: 0, 1: 2.75 }); assert.equal(S.height[1], 3);
+  // two rooms with a 0.1 m gap (the inner wall) make one outline of four outer walls
+  const o = X.outline([[0, 0, 4, 5], [4.1, 0, 8, 5]]);
+  assert.equal(o.length, 4, 'the gap between the rooms is no wall: ' + JSON.stringify(o));
+  assert.ok(o.some(s => s[5] === -1 && s[1] === 0 && s[0] === 0 && s[2] === 8), 'the north wall runs the whole width, facing north');
+  const L = X.outline([[0, 0, 4, 4], [0, 4, 8, 8]]);
+  assert.equal(L.length, 6, 'an L shape has six walls');
+  const R = { level: 1, ridge: 'x', at: 4, height: 4, tan: [1, 1], dormers: [[2, 0, 6, 4]], skylights: [] };
+  assert.ok(Math.abs(X.roofTop([R], 1, 1, 2) - (2 + X.ROOF_T)) < 1e-9, 'the slope outside: the ceiling plus the roof');
+  assert.ok(Math.abs(X.roofTop([R], 1, 3, 1) - (2.4 + 0.15 + X.ROOF_T)) < 1e-9, 'a dormer: its flat top');
+  assert.ok(Math.abs(X.roofTop([R], 1, 3, 3.9) - (4 - 0.1 + X.ROOF_T)) < 1e-9, 'a dormer where the slope is higher: the slope');
+  const pv = X.pvModules({ ...R, dormers: [] }, [0, 5, 10, 8], [[4, 5, 5, 6]], 1, 1.5, 0);
+  assert.equal(pv.length, 17, '10 × 2 modules, the three touching the skylight (with a little room around it) left out');
+  assert.deepEqual(X.flatRoofs([[0, 0, 4, 4], [10, 0, 14, 4]], [[0, 0, 4, 4]], []), [[10, 0, 14, 4]], 'the room nothing stands on gets a flat roof');
+  const gl = X.gridLines(0, 2, 0.5, [1.2]);
+  assert.ok(gl.includes(1.199) && gl.includes(1.201) && gl[0] === 0 && gl[gl.length - 1] === 2, 'grid lines with a break twin');
+  console.log('exterior ok');
+}

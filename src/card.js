@@ -369,6 +369,7 @@ export class SweetHomeCard extends HTMLElement {
             ${modeBar}
             <div class="tools">
               <button class="ibtn edit-only svbtn" data-act="startview" title="${tr('Start view')}" aria-label="${tr('Start view')}">${ic('mdi:camera-outline')}</button>
+              ${this._config?.exterior && !MODEL.gltf ? `<button class="ibtn ${this._three?.exOut ? 'on' : ''}" data-act="exterior" id="extBtn" title="${tr('The whole house from outside')}" aria-label="${tr('The whole house from outside')}">${ic('mdi:home-roof')}</button>` : ''}
               <button class="ibtn" data-act="view" data-view="top" title="${tr('Top view')}">${ic('mdi:floor-plan')}</button>
               <button class="ibtn" data-act="view" data-view="reset" title="${tr('3D view')}">${ic('mdi:rotate-3d-variant')}</button>
               <button class="ibtn" data-act="spin" id="spinBtn" title="${tr('Auto-rotate')}">${ic('mdi:autorenew')}</button>
@@ -991,7 +992,8 @@ export class SweetHomeCard extends HTMLElement {
       case 'dmark': this._doorMark(t, e); break;
       case 'dlog': this._doorLog(t.dataset.f, t.dataset.door); break;
       case 'mode': this._setMode(t.dataset.mode); break;
-      case 'view': this._three?.view(t.dataset.view); break;
+      case 'exterior': this._three?.setExterior(!this._three.exOut); break;
+      case 'view': if (this._three?.exOut) this._three.setExterior(false); this._three?.view(t.dataset.view); break;
       case 'startview': this._openStartView(); break; // edit mode: 📷 → the Start view sheet (panels/startview.js)
       case 'sv': this._svAct(t); break; // …its choices
       case 'spin': { const on = this._three?.toggleSpin(); t.classList.toggle('on', !!on); break; }
@@ -1229,6 +1231,8 @@ export class SweetHomeCard extends HTMLElement {
     if (this._sel && ROOM[this._sel]?.level !== l) this._select(null);
     this._renderLevels(); this._three?.sync();
   }
+  // the outside view (`exterior`) went in or out: its button shows which
+  _extChanged(out) { this.shadowRoot?.querySelector('#extBtn')?.classList.toggle('on', !!out); }
   _select(id, keepFurn) {
     if (id && ROOM[id] && ROOM[id].level !== this._level) this._setLevel(ROOM[id].level);
     if (id !== this._sel) this._acOpen = null;

@@ -1,5 +1,6 @@
 // Sweet Home — the Three.js scene: the house in 3D (walls, rooms, furniture, lights, doors, labels, camera)
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { storeys, outline, inRects, roofTop, ROOF_T, roofBreaks, gridLines, pvModules, flatRoofs } from './exterior.js';
 import { toColor, lineOf, inPoly, roofHeight, polyArea, zoneWalls, zonePoint, spotLayout, lightRegions } from './model.js';
 import { t as tr } from './i18n.js';
 import { plantParts } from './plants.js';
@@ -47,7 +48,7 @@ export class HouseScene {
   async _build() {
     const T = this.T;
     const breathe = () => new Promise(res => setTimeout(res, 0));
-    const steps = MODEL.gltf ? ['_lights', '_ground', '_buildRooms', '_buildGltf', '_buildDoors', '_buildACs', '_labels', '_input'] : ['_lights', '_ground', '_buildRooms', '_buildWalls', '_buildRoof', '_buildFurniture', '_clipToRoof', '_buildDoors', '_buildACs', '_labels', '_input'];
+    const steps = MODEL.gltf ? ['_lights', '_ground', '_buildRooms', '_buildGltf', '_buildDoors', '_buildACs', '_labels', '_input'] : ['_lights', '_ground', '_buildRooms', '_buildWalls', '_buildRoof', '_buildFurniture', '_clipToRoof', '_buildDoors', '_buildACs', '_buildExterior', '_labels', '_input'];
     for (const step of steps) { await this[step](); await breathe(); }
     this._rlInit();
     this.ro = new ResizeObserver(() => this._resize()); this.ro.observe(this.vp);
@@ -160,6 +161,7 @@ export class HouseScene {
     return true;
   }
   setLevel(l) {
+    if (this.exOut && this.exg) { this.level = l; this.setExterior(false); }
     this.level = l; for (const k in this.lv) this.lv[k].visible = Number(k) === l;
     this.hover = null; this.hoverF = null; this.renderer.shadowMap.needsUpdate = true; this._dirty = true;
     // each floor framed on its own: switching floors (at the angled view's home, nothing selected) frames the shown one
@@ -915,6 +917,225 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     }
     if (any) this.renderer.localClippingEnabled = true;
     this._preRoof = null;
+  }
+
+  // `exterior`: the whole house from outside (every floor at its height in its shell of outer walls, with the windows and
+  // doors, the closed roof with its dormers, skylights, PV and chimney, flat roofs where nothing stands on top). One part
+  // per floor and one for the roof, each with its own materials, so the way in (_extFrame) can lift and fade them apart.
+  _buildExterior() {
+    const C = this.card?._config; if (!C?.exterior) return;
+    const T = this.T, roofs = this._roofs(), wallH = WALL_H, t = 0.3;
+    const S = this.storeys = storeys(MODEL.levels, MODEL.floorH ?? Math.max(wallH + 0.35, 2.5));
+    const root = this.exg = new T.Group(); root.visible = false; this.scene.add(root);
+    this.exParts = {}; this.exWins = [];
+    const part = key => (this.exParts[key] ||= (() => { const g = new T.Group(); root.add(g); return { g, mats: [], key }; })());
+    const mat = (P, o, Cl = T.MeshStandardMaterial) => { const m = new Cl({ ...o }); m.userData.op0 = o.opacity ?? 1; m.userData.tr0 = !!o.transparent; P.mats.push(m); return m; };
+    const tex = (w, h, draw, rx = 1, ry = 1) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const x = new T.CanvasTexture(c); x.wrapS = x.wrapT = T.RepeatWrapping; x.repeat.set(rx, ry); x.colorSpace = T.SRGBColorSpace; x.anisotropy = 4; return x; };
+    const tileTex = tex(64, 64, (g, w, h) => { g.fillStyle = '#5a6069'; g.fillRect(0, 0, w, h); g.fillStyle = '#41464e'; g.fillRect(0, h - 9, w, 9); g.fillStyle = '#4c525a'; g.fillRect(w / 2 - 1, 0, 2, h - 9); });
+    const pvTex = tex(128, 192, (g, w, h) => { g.fillStyle = '#b8bec8'; g.fillRect(0, 0, w, h); g.fillStyle = '#0d1424'; g.fillRect(5, 5, w - 10, h - 10); g.strokeStyle = 'rgba(110,140,200,.6)'; g.lineWidth = 1; for (let i = 1; i < 6; i++) { g.beginPath(); g.moveTo(3 + i * (w - 6) / 6, 3); g.lineTo(3 + i * (w - 6) / 6, h - 3); g.stroke(); } for (let j = 1; j < 10; j++) { g.beginPath(); g.moveTo(3, 3 + j * (h - 6) / 10); g.lineTo(w - 3, 3 + j * (h - 6) / 10); g.stroke(); } });
+    const roomsOf = l => ROOMS.filter(r => r.level === l && !r.outdoor);
+    const rectsOf = l => roomsOf(l).flatMap(r => r.rects);
+    const roomAt = (l, x, z) => roomsOf(l).find(r => inRects(r.rects, x, z))?.id;
+    const levels = Object.keys(S.y).map(Number).filter(l => l >= 0 && rectsOf(l).length).sort((a, b) => a - b);
+    const roofOf = l => roofs.find(R => R.level === l);
+    const box = rs => [Math.min(...rs.map(r => r[0])), Math.min(...rs.map(r => r[1])), Math.max(...rs.map(r => r[2])), Math.max(...rs.map(r => r[3]))];
+    // what a roof covers: its floor's rooms, and the walls of the floor under it that stand in that box
+    const roofBox = R => { const b = box(rectsOf(R.level)); const near = rectsOf(R.level - 1).filter(r => r[0] < b[2] + 0.8 && r[2] > b[0] - 0.8 && r[1] < b[3] + 0.8 && r[3] > b[1] - 0.8); return box([b, ...near.map(r => [Math.max(r[0], b[0] - 0.8), Math.max(r[1], b[1] - 0.8), Math.min(r[2], b[2] + 0.8), Math.min(r[3], b[3] + 0.8)])]); };
+    // a wall piece along a straight run: an outline from `lo(s)` up to `hi(s)` (heights above the part's floor), with holes
+    const wallPiece = (P, m, seg, y0, lo, hi, holes = []) => {
+      const [x1, z1, x2, z2, nx, nz] = seg, len = Math.hypot(x2 - x1, z2 - z1); if (len < 0.02) return;
+      const dx = (x2 - x1) / len, dz = (z2 - z1) / len, ox = x1 + nx * t / 2 - dx * t, oz = z1 + nz * t / 2 - dz * t, L = len + 2 * t;
+      const n = Math.max(2, Math.ceil(L / 0.1)), top = [], bot = [];
+      for (let i = 0; i <= n; i++) { const sv = L * i / n, px = ox + dx * sv, pz = oz + dz * sv; top.push([sv, Math.min(hi(px - nx * t / 2, pz - nz * t / 2), hi(px + nx * t / 2, pz + nz * t / 2))]); bot.push([sv, lo(px - nx * t / 2, pz - nz * t / 2)]); } // the top under a slope: where the roof is lower (its outer face)
+      if (top.every(([, y], i) => y <= bot[i][1] + 0.02)) return;
+      const sh = new T.Shape(); sh.moveTo(bot[0][0], bot[0][1]);
+      for (const [sv, y] of bot.slice(1)) sh.lineTo(sv, y);
+      for (let i = n; i >= 0; i--) sh.lineTo(top[i][0], Math.max(bot[i][1], top[i][1]));
+      for (const [a, b, ya, yb] of holes) { const hp = new T.Path(); hp.moveTo(a + t, ya); hp.lineTo(b + t, ya); hp.lineTo(b + t, yb); hp.lineTo(a + t, yb); hp.lineTo(a + t, ya); sh.holes.push(hp); }
+      const g = new T.ExtrudeGeometry(sh, { depth: t, bevelEnabled: false, curveSegments: 1 }); g.translate(0, 0, -t / 2);
+      const mesh = new T.Mesh(g, m), [wx, wz] = this.w(ox, oz);
+      mesh.position.set(wx, y0, wz); mesh.rotation.y = -Math.atan2(dz, dx); mesh.castShadow = true; mesh.receiveShadow = true; P.g.add(mesh);
+    };
+    const boxAt = (P, m, x, z, y, w, h, d, rot = 0) => { const b = new T.Mesh(new T.BoxGeometry(w, h, d), m), [wx, wz] = this.w(x, z); b.position.set(wx, y + h / 2, wz); b.rotation.y = rot; b.castShadow = true; b.receiveShadow = true; P.g.add(b); return b; };
+
+    for (const l of levels) {
+      const P = part(l), y0 = S.y[l], H = S.height[l], R = roofOf(l), Ra = roofOf(l + 1), up = rectsOf(l + 1), Rb = Ra && roofBox(Ra);
+      const plaster = mat(P, { color: 0xf1eee8, roughness: 0.97 }), clad = mat(P, { color: 0x3b4047, roughness: 0.55, metalness: 0.35 });
+      const frame = mat(P, { color: 0x6b4529, roughness: 0.7 }), wood = mat(P, { color: 0x8a5a33, roughness: 0.75 });
+      const inDormer = (Rr, x, z) => Rr && Rr.dormers.some(([a, b, c, d]) => x >= a && x <= c && z >= b && z <= d);
+      // the top of this floor's outer wall at (x, z): its own height; under a roof, the roof; a wall the floor above
+      // stands back from (under its roof) goes on up to that roof
+      const top = (x, z) => R ? roofTop(roofs, l, x, z, wallH) - ROOF_T * 0.5 : Ra && !inRects(up, x, z) && inRects([Rb], x, z) ? Math.max(H, S.y[l + 1] - y0 + roofTop(roofs, l + 1, x, z, wallH) - ROOF_T * 0.5) : H;
+      const cladFrom = (x, z) => (R && inDormer(R, x, z) ? wallH * 0.62 : Ra && inDormer(Ra, x, z) && !inRects(up, x, z) ? S.y[l + 1] - y0 + 0.35 : Infinity);
+      for (const seg of outline(rectsOf(l))) {
+        const [x1, z1, x2, z2, nx, nz] = seg, len = Math.hypot(x2 - x1, z2 - z1), dx = (x2 - x1) / len, dz = (z2 - z1) / len;
+        // windows and doors on this run (and, where the wall goes up to the roof above, the upper floor's ones just behind it)
+        const ops = [];
+        const take = (lv, yOff, reach) => {
+          for (const w of WALLS) {
+            if (w[5] !== lv || w[4] !== 'win') continue;
+            const ex = w[2] - w[0], ez = w[3] - w[1], wl = Math.hypot(ex, ez); if (wl < 0.05 || Math.abs(ex / wl * dz - ez / wl * dx) > 0.05) continue;
+            const off = (w[0] - x1) * -nx + (w[1] - z1) * -nz, side = Math.abs((w[0] - x1) * nz - (w[1] - z1) * nx) < 1e-9 ? 0 : 0; // how far inside the wall line
+            if (off < -0.2 || off > reach) continue;
+            const a = (w[0] - x1) * dx + (w[1] - z1) * dz, b = (w[2] - x1) * dx + (w[3] - z1) * dz;
+            if (Math.max(a, b) < 0 || Math.min(a, b) > len) continue;
+            const o = w[6] || {}, sill = o.sill ?? 0.9, tp = Math.min(o.top ?? Math.min(2.2, wallH - 0.1), wallH);
+            ops.push({ a: Math.max(0, Math.min(a, b)), b: Math.min(len, Math.max(a, b)), y0: yOff + sill, y1: yOff + tp, win: true, room: roomAt(lv, (w[0] + w[2]) / 2 - nx * 0.3, (w[1] + w[3]) / 2 - nz * 0.3), lv, side });
+          }
+          for (const d of DOORS) {
+            if (d.level !== lv || !d.seg) continue;
+            const q = d.seg, ex = q[2] - q[0], ez = q[3] - q[1], wl = Math.hypot(ex, ez); if (wl < 0.05 || Math.abs(ex / wl * dz - ez / wl * dx) > 0.05) continue;
+            const off = (q[0] - x1) * -nx + (q[1] - z1) * -nz; if (off < -0.2 || off > reach) continue;
+            const a = (q[0] - x1) * dx + (q[1] - z1) * dz, b = (q[2] - x1) * dx + (q[3] - z1) * dz;
+            if (Math.max(a, b) < 0 || Math.min(a, b) > len) continue;
+            ops.push({ a: Math.max(0, Math.min(a, b)), b: Math.min(len, Math.max(a, b)), y0: yOff, y1: yOff + (d.garage ? 2.25 : 2.1), door: true, garage: d.garage });
+          }
+        };
+        take(l, 0, 0.35);
+        if (Ra && Rb) take(l + 1, S.y[l + 1] - y0, 1.2);
+        const pt = sv => [x1 + dx * sv, z1 + dz * sv];
+        const holes = ops.filter(o => o.y1 <= top(...pt((o.a + o.b) / 2)) - 0.05).map(o => [o.a, o.b, o.y0, o.y1]);
+        const cf = (x, z) => Math.min(top(x, z), cladFrom(x, z));
+        wallPiece(P, plaster, seg, y0, () => 0, cf, holes.filter(h => h[3] <= cf(...pt((h[0] + h[1]) / 2)) + 0.01));
+        wallPiece(P, clad, seg, y0, cf, (x, z) => (cladFrom(x, z) < Infinity ? top(x, z) : cf(x, z)), holes.filter(h => h[2] >= cf(...pt((h[0] + h[1]) / 2)) - 0.01));
+        // what fills the holes: glass in a frame (lit from inside when the room's lights are on), a door leaf
+        for (const o of ops) {
+          if (o.y1 > top(...pt((o.a + o.b) / 2)) - 0.05) continue;
+          const w = o.b - o.a, [cx, cz] = pt((o.a + o.b) / 2), rot = -Math.atan2(dz, dx), inX = cx + nx * 0.06, inZ = cz + nz * 0.06;
+          if (o.win) {
+            const g = mat(P, { color: 0x1d2a36, roughness: 0.08, metalness: 0.2, emissive: 0xffb45c, emissiveIntensity: 0, transparent: true, opacity: 0.92 });
+            boxAt(P, g, inX, inZ, y0 + o.y0, w, o.y1 - o.y0, 0.04, rot);
+            for (const [fw, fh, fy, fs] of [[w + 0.1, 0.07, o.y0 - 0.07, 0], [w + 0.1, 0.07, o.y1, 0], [0.07, o.y1 - o.y0, o.y0, -w / 2 - 0.035], [0.07, o.y1 - o.y0, o.y0, w / 2 + 0.035]]) boxAt(P, frame, inX + dx * fs + nx * 0.02, inZ + dz * fs + nz * 0.02, y0 + fy, fw, fh, 0.09, rot);
+            if (w > 0.9) boxAt(P, frame, inX + nx * 0.02, inZ + nz * 0.02, y0 + o.y0, 0.06, o.y1 - o.y0, 0.07, rot); // the middle post
+            boxAt(P, frame, cx + nx * 0.2, cz + nz * 0.2, y0 + o.y0 - 0.08, w + 0.16, 0.05, 0.14, rot); // sill outside
+            if (o.room) this.exWins.push({ m: g, room: o.room });
+          } else {
+            const leaf = o.garage ? mat(P, { color: 0xa0683a, roughness: 0.8, map: tex(32, 64, (g2, W2, H2) => { g2.fillStyle = '#a0683a'; g2.fillRect(0, 0, W2, H2); g2.fillStyle = '#7d4f2b'; for (let i = 0; i < W2; i += 4) g2.fillRect(i, 0, 1, H2); }, Math.max(1, Math.round(w * 3)), 1) }) : wood;
+            boxAt(P, leaf, cx + nx * 0.04, cz + nz * 0.04, y0 + o.y0, w, o.y1 - o.y0, 0.06, rot);
+          }
+        }
+      }
+      // flat roofs: the parts of this floor nothing stands on (a garage), with a dark fascia
+      const roofed = roofs.filter(Rr => Rr.level === l + 1 || Rr.level === l).map(roofBox);
+      if (!R) for (const [a, b, c, d] of flatRoofs(rectsOf(l), up, roofed)) {
+        const sideM = mat(P, { color: 0x3a2a20, roughness: 0.8 }), topM = mat(P, { color: 0x8d9096, roughness: 0.95 });
+        const g = new T.Mesh(new T.BoxGeometry(c - a + 2 * t + 0.1, 0.28, d - b + 2 * t + 0.1), [sideM, sideM, topM, sideM, sideM, sideM]), [wx, wz] = this.w((a + c) / 2, (b + d) / 2);
+        g.position.set(wx, y0 + H + 0.14, wz); g.castShadow = true; g.receiveShadow = true; P.g.add(g);
+      }
+    }
+
+    // the roofs: one surface over the box they cover (cut at the ridge and the dormers' edges so they stay sharp), a hair
+    // larger than the walls (the eaves), then skylights, PV modules and the chimney on it
+    for (const R of roofs) {
+      if (!levels.includes(R.level)) continue;
+      const P = part('roof'), y0 = S.y[R.level], X = R.ridge === 'x', b = roofBox(R), over = t + 0.35;
+      const [u0, u1, v0, v1] = X ? [b[0] - over, b[2] + over, b[1] - over, b[3] + over] : [b[1] - over, b[3] + over, b[0] - over, b[2] + over];
+      const br = roofBreaks(R, wallH), us = gridLines(u0, u1, 0.5, br.u), vs = gridLines(v0, v1, 0.25, br.v);
+      const P2 = (u, v) => (X ? [u, v] : [v, u]), hy = (u, v) => y0 + roofTop(roofs, R.level, ...P2(u, v), wallH);
+      const pos = [], uv = [];
+      for (let i = 0; i < us.length - 1; i++) for (let j = 0; j < vs.length - 1; j++) {
+        const q = [[us[i], vs[j]], [us[i + 1], vs[j]], [us[i + 1], vs[j + 1]], [us[i], vs[j + 1]]];
+        const cu = (us[i] + us[i + 1]) / 2, cv = (vs[j] + vs[j + 1]) / 2, ch = hy(cu, cv);
+        const pts = q.map(([u, v]) => { const [x, z] = P2(u, v), [wx, wz] = this.w(x, z); let y = hy(u, v); if (Math.abs(y - ch) > 0.6) y = ch; return [wx, y, wz, u / 0.33, (Math.abs(v - R.at) + (y - y0) * 0.2) / 0.36]; });
+        for (const k of [0, 1, 2, 0, 2, 3]) { pos.push(pts[k][0], pts[k][1], pts[k][2]); uv.push(pts[k][3], pts[k][4]); }
+      }
+      const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); geo.computeVertexNormals();
+      const roofM = mat(P, { color: 0xffffff, map: tileTex, roughness: 0.75, metalness: 0.1, side: T.DoubleSide });
+      const rm = new T.Mesh(geo, roofM); rm.castShadow = true; rm.receiveShadow = true; P.g.add(rm);
+      // the dormers' cheeks, under their flat tops, in the dark cladding
+      const cladM = mat(P, { color: 0x3b4047, roughness: 0.55, metalness: 0.35, side: T.DoubleSide });
+      for (const [a, bb, c, d, dh] of R.dormers) {
+        const topY = (dh ?? wallH + 0.15) + ROOF_T, [du0, du1, dv0, dv1] = X ? [a, c, bb, d] : [bb, d, a, c];
+        for (const u of [du0, du1]) {
+          const side = dv0 < R.at ? 0 : 1, tan = R.tan[side], vMeet = R.at + (side ? 1 : -1) * Math.max(0, (R.height + ROOF_T - topY) / tan);
+          const vFar = side ? Math.min(dv1, vMeet) : Math.max(dv0, vMeet), vNear = side ? b[X ? 3 : 2] + t : b[X ? 1 : 0] - t;
+          const sh = new T.Shape(); // in (v, y): from the slope at the wall up to the flat top, back to where they meet
+          const yS = v => R.height + ROOF_T - Math.abs(v - R.at) * tan;
+          sh.moveTo(vNear, Math.max(0, yS(vNear))); sh.lineTo(vNear, topY); sh.lineTo(vFar, topY); sh.lineTo(vNear, Math.max(0, yS(vNear)));
+          const g2 = new T.ShapeGeometry(sh), m2 = new T.Mesh(g2, cladM);
+          // the shape lies in the (v, y) plane: turn it so v runs along the plan's v axis at u
+          const [wx, wz] = this.w(...P2(u, 0));
+          if (X) { m2.rotation.y = -Math.PI / 2; m2.position.set(wx, y0, this.w(0, 0)[1]); } else { m2.position.set(this.w(0, 0)[0], y0, wz); }
+          P.g.add(m2);
+        }
+      }
+      for (const [a, bb, c, d] of R.skylights) { // glass lying in the slope
+        const glass = mat(P, { color: 0x24384a, roughness: 0.05, metalness: 0.3, emissive: 0xffb45c, emissiveIntensity: 0 });
+        const pts = [[a, bb], [c, bb], [c, d], [a, d]].map(([x, z]) => { const [wx, wz] = this.w(x, z); return [wx, y0 + roofTop(roofs, R.level, x, z, wallH) + 0.07, wz]; });
+        const g3 = new T.BufferGeometry(); g3.setAttribute('position', new T.Float32BufferAttribute([0, 1, 2, 0, 2, 3].flatMap(k => pts[k]), 3)); g3.computeVertexNormals();
+        P.g.add(new T.Mesh(g3, glass));
+        const room = roomAt(R.level, (a + c) / 2, (bb + d) / 2); if (room) this.exWins.push({ m: glass, room });
+      }
+      // a module's length runs down the slope: across the plan it is shorter (by the slope's cosine); on a dormer's flat top it isn't
+      const pvMods = R.pv.flatMap(f => { const cx = (f[0] + f[2]) / 2, cz = (f[1] + f[3]) / 2, flat = R.dormers.some(([a, b2, c, d]) => cx >= a && cx <= c && cz >= b2 && cz <= d), tn = R.tan[((X ? cz : cx) < R.at) ? 0 : 1]; return pvModules(R, f, R.skylights, 1.13, 1.72 * (flat ? 1 : Math.cos(Math.atan(tn)))); });
+      if (pvMods.length) {
+        const pvM = this.pvMat = mat(P, { color: 0xffffff, map: pvTex, roughness: 0.22, metalness: 0.15, emissive: 0x2f6bff, emissiveIntensity: 0 });
+        this.pvRoof = R;
+        const pp = [], pu = [];
+        for (const [a, bb, c, d] of pvMods) {
+          const pts = [[a, bb, 0, 0], [c, bb, 1, 0], [c, d, 1, 1], [a, d, 0, 1]].map(([x, z, uu, vv]) => { const [wx, wz] = this.w(x, z); return [wx, y0 + roofTop(roofs, R.level, x, z, wallH) + 0.09, wz, uu, vv]; });
+          for (const k of [0, 1, 2, 0, 2, 3]) { pp.push(...pts[k].slice(0, 3)); pu.push(X ? pts[k][3] : pts[k][4], X ? pts[k][4] : pts[k][3]); }
+        }
+        const g4 = new T.BufferGeometry(); g4.setAttribute('position', new T.Float32BufferAttribute(pp, 3)); g4.setAttribute('uv', new T.Float32BufferAttribute(pu, 2)); g4.computeVertexNormals();
+        const pm = new T.Mesh(g4, pvM); pm.receiveShadow = true; P.g.add(pm);
+      }
+      if (R.chimney) {
+        const [x, z] = R.chimney, base = roofTop(roofs, R.level, x, z, wallH), topY = R.height + ROOF_T + 0.7;
+        const cm = mat(P, { color: 0x4a4e55, roughness: 0.8 });
+        boxAt(P, cm, x, z, y0 + base - 0.4, 0.5, topY - base + 0.4, 0.5);
+        boxAt(P, cm, x, z, y0 + topY, 0.62, 0.08, 0.62);
+      }
+    }
+    if (C.exterior === 'start') { this.exOut = true; this.extK = 1; this._extPending = true; } // framed on the first frame (the view's size is known then)
+  }
+  // the camera outside: the whole house in view (from a little higher, so the roof shows)
+  _extGoal() {
+    const S = this.storeys, L = this.level, tops = Object.keys(S.y).map(Number).filter(l => l >= 0).map(l => S.y[l] + S.height[l]);
+    const roofTopY = Math.max(...tops, ...this._roofs().map(R => (S.y[R.level] ?? 0) + R.height + ROOF_T + 0.8));
+    const tv = Math.tan(this.cam.fov * Math.PI / 360), a = this.cam.aspect, span = Math.hypot(PLAN_W, PLAN_D) / 2 + 1;
+    return { phi: 1.08, radius: clamp(span / Math.min(tv, tv * a) * 1.05, 8, SPAN * 5), target: new this.T.Vector3(0, roofTopY / 2.4, 0) };
+  }
+  _extEnter(snap) {
+    const g = this.goal; this._inGoal = { theta: g.theta, phi: g.phi, radius: g.radius, target: g.target.clone() };
+    const e = this._extGoal(); g.phi = e.phi; g.radius = e.radius; g.target.copy(e.target); this.card._select?.(null);
+    if (snap) { Object.assign(this.orbit, { theta: g.theta, phi: g.phi, radius: g.radius }); this.orbit.target.copy(g.target); }
+    this._dirty = true;
+  }
+  // in or out: outside, the whole house; inside, the shown floor as before (the camera back where it was)
+  setExterior(out) {
+    if (!this.exg || !!out === !!this.exOut) return;
+    this.exOut = !!out;
+    if (out) { this.vmode = '3d'; this._extEnter(false); }
+    else { const s = this._inGoal; if (s) { Object.assign(this.goal, { phi: s.phi, radius: s.radius }); this.goal.target.copy(s.target); } else { Object.assign(this.goal, { phi: this.homePhi ?? 0.92, radius: this.baseR || 27 }); this.goal.target.copy(this.baseT || new this.T.Vector3()); } }
+    this.card._extChanged?.(this.exOut); this._dirty = true;
+  }
+  // each frame: the way out lifts the upper floors and the roof into place and fades the shells in; the way in the reverse
+  _extFrame(dt) {
+    if (!this.exg) return 0;
+    if (this._extPending && this.cam.aspect) { this._extPending = false; this._extEnter(true); this._inGoal = null; }
+    const goal = this.exOut ? 1 : 0, k0 = this.extK ?? 0;
+    let k = k0 + (goal - k0) * Math.min(1, dt * 2.6); if (Math.abs(goal - k) < 0.003) k = goal;
+    this.extK = k;
+    // outside, the house stands on the ground: the shown floor rises to its height and the ground floor's plot (garden)
+    // shows; inside, everything moves back down so the shown floor is on the ground as usual
+    const L = this.level, S = this.storeys, e = k * k * (3 - 2 * k), yL = S.y[L] ?? 0, base = -yL * (1 - e);
+    this.exg.visible = k > 0.001; this.exg.position.y = base;
+    if (this.lv[L]) { this.lv[L].position.y = yL * e; this.lv[L].visible = k < 0.985; } // fully outside, the inside isn't drawn
+    if (this.lv[0] && L !== 0) { this.lv[0].visible = k > 0.001; this.lv[0].position.y = base; }
+    for (const l in this.lv) if (Number(l) !== L && Number(l) !== 0 && this.lv[l].position.y) this.lv[l].position.y = 0;
+    for (const key in this.exParts) {
+      const P = this.exParts[key], lvl = key === 'roof' ? Infinity : Number(key), aboveL = lvl > L;
+      const op = aboveL ? Math.min(1, e * 1.25) : lvl === L ? Math.max(0, (e - 0.25) / 0.75) : e;
+      P.g.position.y = aboveL ? (1 - e) * (key === 'roof' ? 9 : 6) : 0;
+      P.g.visible = op > 0.01;
+      for (const m of P.mats) { const o = m.userData.op0 * op; m.opacity = o; const tr = m.userData.tr0 || op < 0.999; if (m.transparent !== tr) { m.transparent = tr; m.needsUpdate = true; } m.depthWrite = op > 0.6; }
+    }
+    if (this.lblLayer) { const lo = Math.max(0, 1 - k * 2.5); this.lblLayer.style.opacity = lo; this.lblLayer.style.pointerEvents = lo < 0.5 ? 'none' : ''; }
+    // windows glow while their room's lights are on; the PV modules with what they make now
+    for (const W of this.exWins) { const R = this.rooms[W.room]; const v = (R?.lit || 0) * 1.6; if (Math.abs(W.m.emissiveIntensity - v) > 0.01) W.m.emissiveIntensity = v; }
+    if (this.pvMat) this.pvMat.emissiveIntensity = 0.55 * (this.pvLevel || 0);
+    if (k !== k0) { this.renderer.shadowMap.needsUpdate = true; return 1; }
+    return 0;
   }
 
   _buildFurniture() {
@@ -1706,6 +1927,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     const up = e => {
       if (!ptrs.delete(e.pointerId)) return;
       if (drag && !drag.moving && e.type === 'pointerup' && performance.now() - drag.t < 800) {
+        if (this.exOut) { this.card._cvTap = performance.now(); this.card.haptic('selection'); this.setExterior(false); ptrs.size < 2 && (pinch = null); drag = null; return; }
         const fi = furnAt(drag.sx, drag.sy); this.card._cvTap = performance.now(); this.card.haptic('selection');
         if (fi != null) this.card._selectFurn(fi);
         else { const r = pickAt(drag.sx, drag.sy); this.card._select(r && r === this.sel ? null : r); }
@@ -1880,6 +2102,11 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     // a light's level, 0 (off) … 1 (full), from its brightness: 15 % at the lowest, so a light dimmed right down looks dim
     const lvlOf = id => { const st = c.s(id); if (st?.state !== 'on') return 0; const b = st.attributes.brightness; return b == null ? 1 : 0.15 + 0.85 * b / 255; };
     this.zbSet(this.mode === 'zigbee' ? c._zb3d?.() : null); // Zigbee mode: the devices and their links
+    if (this.pvRoof?.pvEntity) { // `pv_entity` (roof): the PV power now, as a share of `pv_peak` (W or kW, as the sensor says)
+      const st = c.s(this.pvRoof.pvEntity), v = Number(st?.state), kw = /kw/i.test(st?.attributes?.unit_of_measurement || '') ? v : v / 1000;
+      const peak = this.pvRoof.pvPeak ? (this.pvRoof.pvPeak > 100 ? this.pvRoof.pvPeak / 1000 : this.pvRoof.pvPeak) : 8;
+      const lv = isFinite(kw) ? clamp(kw / peak, 0, 1) : 0; if (Math.abs(lv - (this.pvLevel || 0)) > 0.01) { this.pvLevel = lv; this._dirty = true; }
+    }
     for (const id in this.rooms) {
       const R = this.rooms[id]; const r = R.r;
       R.motion = c.roomMotion(r) ? 1 : 0;
@@ -2062,6 +2289,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     this.cam.position.set(o.target.x + o.radius * sp * Math.sin(o.theta), o.target.y + o.radius * Math.cos(o.phi), o.target.z + o.radius * sp * Math.cos(o.theta));
     this.cam.lookAt(o.target);
     mv += this._fadeWalls(k);
+    mv += this._extFrame(dt);
 
     const day = this.day ?? 0.6;
     this.hemi.intensity = 1.05 + 0.5 * day;
