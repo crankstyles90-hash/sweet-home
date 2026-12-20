@@ -1159,6 +1159,29 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
         for (let i = 0; i < 3; i++) { const bl = new T.Mesh(new T.BoxGeometry(0.08, 0.27, 0.01), mat(P, { color: 0x3a3e44, roughness: 0.5 })); bl.position.set(0, 0.13, 0); const hb = new T.Group(); hb.rotation.z = i * 2.094; hb.add(bl); fan.add(hb); }
         for (const fx of [-0.6, 0.55]) add(new T.BoxGeometry(0.08, 0.1, 0.5), foot, fx, 0.05, 0);
         (this.exFans ||= []).push({ fan, entity: pr.running || null });
+      } else if (pr.type === 'wall' && Array.isArray(pr.to)) { // a free-standing wall (plastered, a dark coping), with a pointed archway
+        g.rotation.y = 0; g.position.set(0, 0, 0);
+        const [ax, az] = this.w(pr.x, pr.z), [bx, bz] = this.w(pr.to[0], pr.to[1]), L = Math.hypot(bx - ax, bz - az), H = N0(pr.h, 2.4), th = N0(pr.t, 0.3);
+        const sh = new T.Shape(); sh.moveTo(0, 0);
+        const A = pr.arch; if (A) { const a = N0(A.at, L / 2) - N0(A.w, 0.9) / 2, b = a + N0(A.w, 0.9), hs = N0(A.h, 2) - N0(A.w, 0.9) * 0.55; sh.lineTo(a, 0); sh.lineTo(a, hs); for (let i = 1; i <= 8; i++) { const t2 = i / 8, x = a + (b - a) * t2, y = hs + Math.sin(Math.PI * t2) * N0(A.w, 0.9) * 0.55 * (1 - Math.abs(t2 - 0.5) * 0.2); sh.lineTo(x, y); } sh.lineTo(b, 0); }
+        sh.lineTo(L, 0); sh.lineTo(L, H); sh.lineTo(0, H); sh.lineTo(0, 0);
+        const geo = new T.ExtrudeGeometry(sh, { depth: th, bevelEnabled: false, curveSegments: 1 }); geo.translate(0, 0, -th / 2);
+        const wm = new T.Mesh(geo, mat(P, { color: 0xf1eee8, roughness: 0.97 })); wm.position.set(ax, 0, az); wm.rotation.y = -Math.atan2(bz - az, bx - ax); wm.castShadow = wm.receiveShadow = true; g.add(wm);
+        const cp = new T.Mesh(new T.BoxGeometry(L + 0.04, 0.12, th + 0.08), mat(P, { color: 0x3a2a20, roughness: 0.8 })); cp.position.set((ax + bx) / 2, H + 0.06, (az + bz) / 2); cp.rotation.y = wm.rotation.y; g.add(cp);
+      } else if (pr.type === 'cellar_stairs') { // an outside stair down to the cellar: steps in a pit, low walls round it, a railing on top
+        const len = N0(pr.len, 3.4), wd = N0(pr.w, 1.1), dp = N0(pr.depth, 2.4), n = Math.max(6, Math.round(dp / 0.18)), late = o => new T.MeshStandardMaterial({ ...o, transparent: true, opacity: 1 }), stone = late({ color: 0x9aa0a6, roughness: 0.9 }), conc = late({ color: 0xb9bcc0, roughness: 0.95 }), rail = mat(P, { color: 0x2b2e33, roughness: 0.5, metalness: 0.5 });
+        // the pit is below the ground, so: mark where its opening shows (stencil 2), then draw its inside over the ground there
+        const ow = wd + 0.4, ol = len + 1.4, mask = new T.Mesh(new T.PlaneGeometry(ow, ol), new T.MeshBasicMaterial({ transparent: true, colorWrite: false, depthWrite: false, stencilWrite: true, stencilRef: 2, stencilFunc: T.AlwaysStencilFunc, stencilZPass: T.ReplaceStencilOp }));
+        mask.rotation.x = -Math.PI / 2; mask.position.set(0, 0.04, ol / 2 - 0.1); mask.renderOrder = 50; g.add(mask);
+        const liner = new T.Mesh(new T.BoxGeometry(ow - 0.02, dp + 0.3, ol - 0.02), new T.MeshStandardMaterial({ transparent: true, color: 0x6e737a, roughness: 1, side: T.BackSide, depthWrite: true, depthFunc: T.AlwaysDepth, stencilWrite: true, stencilRef: 2, stencilFunc: T.EqualStencilFunc, stencilZPass: T.KeepStencilOp }));
+        liner.position.set(0, -dp / 2 - 0.1, ol / 2 - 0.1); liner.renderOrder = 51; g.add(liner);
+        const after = me => { me.renderOrder = 52; return me; };
+        for (let i = 0; i < n; i++) after(add(new T.BoxGeometry(wd, dp / n, len / n + 0.02), stone, 0, -dp * (i + 1) / n + dp / n / 2, len * (i + 0.5) / n)); // going down towards +z (the way it faces)
+        after(add(new T.BoxGeometry(wd, 0.1, 1.2), stone, 0, -dp - 0.05, len + 0.6)); // the landing at the cellar door
+        for (const sx2 of [-1, 1]) add(new T.BoxGeometry(0.2, dp + 0.25, len + 1.2), conc, sx2 * (wd / 2 + 0.1), -dp / 2 + 0.12, (len + 1.2) / 2).renderOrder = 52;
+        add(new T.BoxGeometry(wd + 0.4, dp + 0.25, 0.2), conc, 0, -dp / 2 + 0.12, len + 1.3).renderOrder = 52;
+        add(new T.BoxGeometry(wd, 2.1, 0.06), late({ color: 0x5a4636, roughness: 0.7 }), 0, -dp + 1.05, len + 1.17).renderOrder = 52; // the cellar door
+        for (const sx2 of [-1, 1]) { add(new T.BoxGeometry(0.04, 0.04, len + 1.2), rail, sx2 * (wd / 2 + 0.1), 1.0, (len + 1.2) / 2); for (let z = 0; z <= len + 1.2; z += 1.1) add(new T.BoxGeometry(0.035, 0.9, 0.035), rail, sx2 * (wd / 2 + 0.1), 0.6, z); }
       } else add(new T.BoxGeometry(N0(pr.w, 0.5), N0(pr.h, 0.5), N0(pr.d, 0.5)), mat(P, { color: new T.Color(pr.color || '#888888') }), 0, N0(pr.h, 0.5) / 2, 0);
       if (pr.entity) g.traverse(o => { if (o.isMesh) o.userData.cam = pr.entity; });
       this.exCams.push(g); this._tag(g, pr.name || '', 'out', 1.25);
@@ -2116,11 +2139,11 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     const up = e => {
       if (!ptrs.delete(e.pointerId)) return;
       if (drag && !drag.moving && e.type === 'pointerup' && performance.now() - drag.t < 800) {
-        if (this.exOut) { // outside: a camera opens its picture; anywhere else goes in
+        if (this.exOut) { // outside: a camera or device opens its details; nothing else does
           this.card._cvTap = performance.now(); this.card.haptic('selection');
           const b = el.getBoundingClientRect(); v2.set(((drag.sx - b.left) / b.width) * 2 - 1, -((drag.sy - b.top) / b.height) * 2 + 1); ray.setFromCamera(v2, this.cam);
           const hit = this.exCams?.length ? ray.intersectObjects(this.exCams, true)[0] : null;
-          if (hit?.object.userData.cam) this.card.more(hit.object.userData.cam); else this.setExterior(false);
+          if (hit?.object.userData.cam) this.card.more(hit.object.userData.cam); // anything else: stay outside (the floor buttons go in)
           ptrs.size < 2 && (pinch = null); drag = null; return;
         }
         const fi = furnAt(drag.sx, drag.sy); this.card._cvTap = performance.now(); this.card.haptic('selection');
