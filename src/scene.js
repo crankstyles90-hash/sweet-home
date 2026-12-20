@@ -1322,7 +1322,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
   // each frame: the way out lifts the upper floors and the roof into place and fades the shells in; the way in the reverse
   // outside: a real sky (day blue, golden at sunrise / sunset, night with stars) and the ground, from the sun and the clouds
   _skyFrame(dt) {
-    const T = this.T, k = this.extK || 0;
+    const T = this.T, kx = this.extK || 0, k = this.card?._config?.exterior ? 1 : kx, kl = this.card?._config?.exterior ? 0.45 + 0.55 * kx : kx; // the sky stays inside too; the extra daylight is softer there
     if (!this.sky) {
       if (k < 0.01) return 0;
       const geo = new T.SphereGeometry(150, 32, 16), n = geo.attributes.position.count; geo.setAttribute('color', new T.Float32BufferAttribute(new Float32Array(n * 3), 3));
@@ -1337,11 +1337,11 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     const S = this.sky, el = this.sunAt?.el ?? ((this.day ?? 0.6) * 24 - 6), cl = 1 - (this._wxSun ?? 1); // cl: 0 clear … ~0.7 overcast
     const day = Math.max(0, Math.min(1, (el + 4) / 16)), night = Math.max(0, Math.min(1, (-el - 2) / 8)), gold = Math.max(0, 1 - Math.abs(el - 3) / 9) * (1 - cl);
     // daylight outside is brighter and whiter than the cosy blue of the rooms
-    const nk = k * night; this.hemi.intensity *= 1 - 0.6 * nk; this.sun.intensity *= 1 - 0.75 * nk; this.renderer.toneMappingExposure -= 0.2 * nk; // night: the house goes dark, lit windows stand out
-    const b = k * day * (1 - cl * 0.5); this.hemi.intensity *= 1 + 0.9 * b; this.sun.intensity *= 1 + 0.35 * b; this.renderer.toneMappingExposure += 0.3 * b;
+    const nk = kl * night; this.hemi.intensity *= 1 - 0.6 * nk; this.sun.intensity *= 1 - 0.75 * nk; this.renderer.toneMappingExposure -= 0.2 * nk; // night: the house goes dark, lit windows stand out
+    const b = kl * day * (1 - cl * 0.5); this.hemi.intensity *= 1 + 0.9 * b; this.sun.intensity *= 1 + 0.35 * b; this.renderer.toneMappingExposure += 0.3 * b;
     this.hemi.color.setHex(0xbfd4ff).lerp(new T.Color(0xf4f7ff), b); this.hemi.groundColor.setHex(0x1a1f2e).lerp(new T.Color(0x5b6b45), b);
-    if (gold > 0.05 && k > 0.01) this.sun.color.lerp(new T.Color(0xffa860), gold * k * 0.7);
-    const key = [k.toFixed(2), el.toFixed(0), cl.toFixed(2), this.snowOn ? 1 : 0].join('|'); if (key === S.key) return 0; S.key = key;
+    if (gold > 0.05 && k > 0.01) this.sun.color.lerp(new T.Color(0xffa860), gold * kl * 0.7);
+    const key = [k.toFixed(2), kl.toFixed(2), el.toFixed(0), cl.toFixed(2), this.snowOn ? 1 : 0].join('|'); if (key === S.key) return 0; S.key = key;
     const C = h => new T.Color(h), mix = (a, b, t) => a.clone().lerp(b, Math.max(0, Math.min(1, t)));
     let zen = mix(C(0x07101f), C(0x3a7fd8), day), hor = mix(C(0x15213a), C(0xcfe6fb), day);
     hor = mix(hor, C(0xf3a35f), gold * 0.85); zen = mix(zen, C(0x34507e), gold * 0.4);
