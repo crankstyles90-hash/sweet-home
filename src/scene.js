@@ -1331,24 +1331,31 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
   }
   // `energy` (house): where the power goes, as glowing dots running between the PV, the grid, the battery and the house
   _buildFlows(part) {
-    const T = this.T, E = MODEL.energy; this.flows = null; if (this.flowG) { this.flowG.parent?.remove(this.flowG); this.flowG = null; }
+    const T = this.T, N = (v, d) => (v == null || isNaN(Number(v)) ? d : Number(v)), E = MODEL.energy; this.flows = null; if (this.flowG) { this.flowG.parent?.remove(this.flowG); this.flowG = null; }
     if (!E || !E.hub) return;
     const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x = cv.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
     gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.95)'); gr.addColorStop(0.6, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
     const tex = new T.CanvasTexture(cv), G = this.flowG = new T.Group(); G.renderOrder = 90; part(0).g.add(G);
     const V = a => { const [wx, wz] = this.w(a[0], a[1]); return new T.Vector3(wx, a[2] ?? 0, wz); };
     const hub = V(E.hub), defs = [ // [entity, from, to, colour]: positive power runs from → to
-      [E.pv, E.pv_at, E.hub, 0xfacc15], [E.grid, E.grid_at, E.hub, 0xf87171], [E.battery, E.hub, E.battery_at, 0x34d399],
-      [E.wallbox, E.hub, E.wallbox_at, 0x60a5fa], [E.heatpump, E.hub, E.heatpump_at, 0xfb923c]];
+      [E.pv, E.pv_at, E.hub, 0xfacc15, E.pv_via], [E.grid, E.grid_at, E.hub, 0xf87171, E.grid_via], [E.battery, E.hub, E.battery_at, 0x34d399, E.battery_via],
+      [E.wallbox, E.hub, E.wallbox_at, 0x60a5fa, E.wallbox_via], [E.heatpump, E.hub, E.heatpump_at, 0xfb923c, E.heatpump_via]];
     this.flows = [];
-    for (const [entity, a, b, col] of defs) { if (!entity || !a || !b) continue;
-      const A = V(a), B = V(b), M = A.clone().add(B).multiplyScalar(0.5); M.y = Math.max(A.y, B.y) > 3 ? (A.y + B.y) / 2 + 0.3 : Math.max(A.y, B.y) + 0.6 + A.distanceTo(B) * 0.12; // from the roof: straight down into the house, not a fountain
-      const curve = new T.QuadraticBezierCurve3(A, M, B), n = Math.max(10, Math.round(curve.getLength() * 3.2)), pos = new Float32Array(n * 3), geo = new T.BufferGeometry();
+    for (const [entity, a, b, col, via] of defs) { if (!entity || !a || !b) continue;
+      // laid like a cable: straight runs and right angles, under the cellar ceiling between the devices (`<name>_via`: own corner points)
+      const A = V(a), B = V(b), cy = N(E.cable_y, -0.4), pts = [A];
+      if (Array.isArray(via) && via.length) for (const q of via) pts.push(V(q));
+      else pts.push(new T.Vector3(A.x, cy, A.z), new T.Vector3(B.x, cy, A.z), new T.Vector3(B.x, cy, B.z));
+      pts.push(B);
+      const P = pts.filter((q, k) => !k || q.distanceTo(pts[k - 1]) > 0.01), cum = [0]; for (let k = 1; k < P.length; k++) cum.push(cum[k - 1] + P[k].distanceTo(P[k - 1]));
+      const total = cum[cum.length - 1] || 1, curve = { getPoint: t => { const d = t * total; let k = 1; while (k < P.length - 1 && cum[k] < d) k++; const f = (d - cum[k - 1]) / ((cum[k] - cum[k - 1]) || 1); return P[k - 1].clone().lerp(P[k], f); } };
+      const n = Math.max(10, Math.round(total * 3)), pos = new Float32Array(n * 3), geo = new T.BufferGeometry();
       geo.setAttribute('position', new T.BufferAttribute(pos, 3));
       const m = new T.PointsMaterial({ map: tex, color: col, size: 0.3, transparent: true, opacity: 0, depthTest: false, depthWrite: false, sizeAttenuation: true });
-      const pts = new T.Points(geo, m); pts.renderOrder = 90; pts.frustumCulled = false; G.add(pts);
-      const lm = new T.LineBasicMaterial({ color: col, transparent: true, opacity: 0, depthTest: false, depthWrite: false }), line = new T.Line(new T.BufferGeometry().setFromPoints(curve.getPoints(40)), lm); line.renderOrder = 89; G.add(line);
-      this.flows.push({ entity, curve, pts, pos, n, m, lm, kw: 0, ph: Math.random(), invert: entity === E.battery && E.battery_invert });
+      const pts3 = new T.Points(geo, m); pts3.renderOrder = 91; pts3.frustumCulled = false; G.add(pts3);
+      const lm = new T.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, depthTest: false, depthWrite: false }), line = new T.Group(); line.renderOrder = 89; G.add(line);
+      for (let k = 1; k < P.length; k++) { const a2 = P[k - 1], b2 = P[k], w = 0.05, c2 = new T.Mesh(new T.BoxGeometry(Math.abs(b2.x - a2.x) + w, Math.abs(b2.y - a2.y) + w, Math.abs(b2.z - a2.z) + w), lm); c2.position.copy(a2).add(b2).multiplyScalar(0.5); c2.renderOrder = 89; line.add(c2); }
+      this.flows.push({ entity, curve, pts: pts3, line, pos, n, m, lm, kw: 0, ph: Math.random(), invert: entity === E.battery && E.battery_invert });
     }
   }
   _flowFrame(dt, k) {
@@ -1356,8 +1363,8 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     let on = 0;
     for (const F of this.flows) {
       const p = Math.abs(F.kw), live = p > 0.05 && k > 0.5, vis = live ? Math.min(1, (k - 0.5) * 2) : 0;
-      F.m.opacity += (vis * 0.95 - F.m.opacity) * Math.min(1, dt * 3); F.lm.opacity = F.m.opacity * 0.4; F.m.size = 0.4 + Math.min(0.4, Math.sqrt(p) * 0.16);
-      if (F.m.opacity < 0.01) { F.pts.visible = F.lm.visible = false; continue; } F.pts.visible = F.lm.visible = true; on = 1;
+      F.m.opacity += (vis * 0.95 - F.m.opacity) * Math.min(1, dt * 3); F.lm.opacity = F.m.opacity * 0.45; F.m.size = 0.4 + Math.min(0.4, Math.sqrt(p) * 0.16);
+      if (F.m.opacity < 0.01) { F.pts.visible = F.line.visible = false; continue; } F.pts.visible = F.line.visible = true; on = 1;
       F.ph = (F.ph + dt * (0.08 + Math.min(0.35, Math.sqrt(p) * 0.12)) * Math.sign(F.kw) + 1) % 1;
       for (let i = 0; i < F.n; i++) { const t = (i / F.n + F.ph) % 1, q = F.curve.getPoint(t); F.pos[i * 3] = q.x; F.pos[i * 3 + 1] = q.y; F.pos[i * 3 + 2] = q.z; }
       F.pts.geometry.attributes.position.needsUpdate = true;
