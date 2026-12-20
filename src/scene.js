@@ -929,7 +929,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     const T = this.T, roofs = this._roofs(), wallH = WALL_H, t = 0.3;
     const S = this.storeys = storeys(MODEL.levels, MODEL.floorH ?? Math.max(wallH + 0.35, 2.5));
     const root = this.exg = new T.Group(); root.visible = false; this.scene.add(root);
-    this.exParts = {}; this.exWins = [];
+    this.exParts = {}; this.exWins = []; this.exPits = [];
     const part = key => (this.exParts[key] ||= (() => { const g = new T.Group(); root.add(g); return { g, mats: [], key }; })());
     const mat = (P, o, Cl = T.MeshStandardMaterial) => { const m = new Cl({ ...o }); m.userData.op0 = o.opacity ?? 1; m.userData.tr0 = !!o.transparent; P.mats.push(m); return m; };
     const tex = (w, h, draw, rx = 1, ry = 1) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const x = new T.CanvasTexture(c); x.wrapS = x.wrapT = T.RepeatWrapping; x.repeat.set(rx, ry); x.colorSpace = T.SRGBColorSpace; x.anisotropy = 4; return x; };
@@ -1160,7 +1160,8 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     }
     // `props`: a heat pump (a dark unit with its big round fan and a grey side box), tap it for its entity
     for (const pr of MODEL.props || []) {
-      const P = part(0), dir = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] }[pr.facing] || [0, -1], rot = Math.atan2(dir[0], dir[1]);
+      // `level`: which floor it goes with when the house comes apart (the cellar stair with the cellar)
+      const P = part(Number.isFinite(pr.level) ? pr.level : 0), dir = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] }[pr.facing] || [0, -1], rot = Math.atan2(dir[0], dir[1]);
       const g = new T.Group(), [wx, wz] = this.w(pr.x, pr.z); g.position.set(wx, 0, wz); g.rotation.y = rot; P.g.add(g);
       const add = (geo, m, x, y, z) => { const me = new T.Mesh(geo, m); me.position.set(x, y, z); me.castShadow = true; me.receiveShadow = true; g.add(me); return me; };
       if (pr.type === 'heatpump') {
@@ -1183,10 +1184,10 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
         const wm = new T.Mesh(geo, mat(P, { color: 0xf1eee8, roughness: 0.97 })); wm.position.set(ax, 0, az); wm.rotation.y = -Math.atan2(bz - az, bx - ax); wm.castShadow = wm.receiveShadow = true; g.add(wm);
         const cp = new T.Mesh(new T.BoxGeometry(L + 0.04, 0.12, th + 0.08), mat(P, { color: 0x3a2a20, roughness: 0.8 })); cp.position.set((ax + bx) / 2, H + 0.06, (az + bz) / 2); cp.rotation.y = wm.rotation.y; g.add(cp);
       } else if (pr.type === 'cellar_stairs') { // an outside stair down to the cellar: steps in a pit, low walls round it, a railing on top
-        const len = N0(pr.len, 3.4), wd = N0(pr.w, 1.1), dp = N0(pr.depth, 2.4), n = Math.max(6, Math.round(dp / 0.18)), late = o => new T.MeshStandardMaterial({ ...o, transparent: true, opacity: 1, stencilWrite: true, stencilRef: 2, stencilFunc: T.EqualStencilFunc, stencilZPass: T.KeepStencilOp }) /* only through the pit's opening: below the ground it stays hidden */, stone = late({ color: 0x9aa0a6, roughness: 0.9 }), conc = late({ color: 0xb9bcc0, roughness: 0.95 }), rail = mat(P, { color: 0x2b2e33, roughness: 0.5, metalness: 0.5 });
+        const len = N0(pr.len, 3.4), wd = N0(pr.w, 1.1), dp = N0(pr.depth, 2.4), n = Math.max(6, Math.round(dp / 0.18)), late = o => mat(P, { ...o, transparent: true, opacity: 1, stencilWrite: true, stencilRef: 2, stencilFunc: T.EqualStencilFunc, stencilZPass: T.KeepStencilOp }) /* only through the pit's opening: below the ground it stays hidden */, stone = late({ color: 0x9aa0a6, roughness: 0.9 }), conc = late({ color: 0xb9bcc0, roughness: 0.95 }), rail = mat(P, { color: 0x2b2e33, roughness: 0.5, metalness: 0.5 });
         // the pit is below the ground, so: mark where its opening shows (stencil 2), then draw its inside over the ground there
         const ow = wd + 0.4, ol = len + N0(pr.landing, 1.2) + 0.3, mask = new T.Mesh(new T.PlaneGeometry(ow, ol), new T.MeshBasicMaterial({ transparent: true, colorWrite: false, depthWrite: false, stencilWrite: true, stencilRef: 2, stencilFunc: T.AlwaysStencilFunc, stencilZPass: T.ReplaceStencilOp }));
-        mask.rotation.x = -Math.PI / 2; mask.position.set(0, 0.04, ol / 2 - 0.1); mask.renderOrder = 50; g.add(mask);
+        mask.rotation.x = -Math.PI / 2; mask.position.set(0, 0.04, ol / 2 - 0.1); mask.renderOrder = 50; g.add(mask); (this.exPits ||= []).push({ g, P }); // drawn only while its floor is solid (a ghost would show the pit through the ground)
         const liner = new T.Mesh(new T.BoxGeometry(ow - 0.02, dp + 0.3, ol - 0.02), new T.MeshStandardMaterial({ transparent: true, color: 0x6e737a, roughness: 1, side: T.BackSide, depthWrite: true, depthFunc: T.AlwaysDepth, stencilWrite: true, stencilRef: 2, stencilFunc: T.EqualStencilFunc, stencilZPass: T.KeepStencilOp }));
         liner.position.set(0, -dp / 2 - 0.1, ol / 2 - 0.1); liner.renderOrder = 51; g.add(liner);
         const after = me => { me.renderOrder = 52; return me; };
@@ -1461,11 +1462,13 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
       if (P.off == null) P.off = tgt; if (Math.abs(tgt - P.off) > 0.003) { P.off += (tgt - P.off) * Math.min(1, dt * 2.8); fMv = 1; } else P.off = tgt;
       P.g.position.y = (1 - e) * P.off;
       P.g.visible = op > 0.01;
+      P.op = op;
       for (const m of P.mats) { const o = m.userData.op0 * op; m.opacity = o; const tr = m.userData.tr0 || op < 0.999; if (m.transparent !== tr) { m.transparent = tr; m.needsUpdate = true; } m.depthWrite = op > 0.6; }
       const cs = op > 0.6; if (P.cs !== cs) { P.cs = cs; P.g.traverse(o => { if (o.isMesh) o.castShadow = cs; }); } // a ghost casts no shadow
     }
     if (this.lblLayer) { const lo = Math.max(0, 1 - k * 2.5); this.lblLayer.style.opacity = lo; this.lblLayer.style.pointerEvents = lo < 0.5 ? 'none' : ''; }
     // windows glow while their room's lights are on; the PV modules with what they make now
+    for (const Q of this.exPits || []) Q.g.visible = (Q.P.op ?? 1) > 0.6;
     let winMv = 0;
     for (const W of this.exWins) {
       // an open plan (`open_rooms`): a room's window also shows the light of the rooms it is open to (a little weaker)
