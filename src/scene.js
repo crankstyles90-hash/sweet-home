@@ -1127,7 +1127,10 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
           const p2 = gl.geometry.attributes.position.array, r2 = [at(0, 0, 0.15), at(0, 1, 0.15), at(1, 1, 0.15 + 0.22 * open), at(1, 0, 0.15 + 0.22 * open)];
           [0, 1, 2, 0, 2, 3].forEach((k, i) => p2.set(r2[k], i * 3)); gl.geometry.attributes.position.needsUpdate = true; gl.geometry.computeVertexNormals();
         };
-        (this.exOps ||= []).push({ kind: 'sky', lv: R.level, at: [(a + c) / 2, (bb + d) / 2], hit: [gl, sh], set, closed: 0, open: 0, tc: 0, to: 0 });
+        // while its shutter moves: the arrow badge on the shutter's edge, turned to the viewer
+        const arr = new T.Mesh(new T.PlaneGeometry(0.3, 0.3), new T.MeshBasicMaterial({ map: this._arrowTex(1), transparent: true, opacity: 0, depthWrite: false, toneMapped: false, side: T.DoubleSide })); arr.visible = false; arr.renderOrder = 5; P.g.add(arr);
+        const arrAt = closed => at(Math.max(closed, 0.2) - 0.1, 0.5, 0.34);
+        (this.exOps ||= []).push({ kind: 'sky', lv: R.level, at: [(a + c) / 2, (bb + d) / 2], hit: [gl, sh, arr], arr, arrAt, set, closed: 0, open: 0, tc: 0, to: 0 });
         const room = roomAt(R.level, (a + c) / 2, (bb + d) / 2); if (room) this.exWins.push({ m: glass, room });
       }
       // a module's length runs down the slope: across the plan it is shorter (by the slope's cosine); on a dormer's flat top it isn't
@@ -1513,12 +1516,14 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     for (const O of this.exOps || []) {
       // a shutter on its way (`opening` / `closing`): it keeps moving at its own pace between the reports (Loxone: about one a
       // second), a little ahead of the last one but never past where it is going
-      if (O.dir) { const lim = O.dir > 0 ? Math.min(O.goal, O.rep + 0.12) : Math.max(O.goal, O.rep - 0.12); O.tc = O.dir > 0 ? Math.min(lim, O.tc + O.spd * dt) : Math.max(lim, O.tc - O.spd * dt); }
+      if (O.dir) O.tc = O.dir > 0 ? Math.min(O.goal, O.tc + O.spd * dt) : Math.max(O.goal, O.tc - O.spd * dt); // estimated by time: on at its speed until it reaches where it is going
       const dc = O.tc - O.closed, dO = O.to - O.open, rate = O.dir ? 6 : 1.6;
       if (Math.abs(dc) > 0.002 || Math.abs(dO) > 0.002) { O.closed += dc * Math.min(1, dt * rate); O.open += dO * Math.min(1, dt * 1.6); O.set(O.closed, O.open); covMv = 1; }
       if (O.arr) { // the arrow badge: fades in while it moves, bobs the way it goes
         const want = O.dir ? 1 : 0, a = O.arr.material; a.opacity += (want - a.opacity) * Math.min(1, dt * 5); if (a.opacity < 0.01 && !want) { if (O.arr.visible) { O.arr.visible = false; covMv = covMv || 2; } }
-        else { O.arr.visible = true; if (O.dir && a.map !== this._arrowTex(O.dir)) a.map = this._arrowTex(O.dir); O.arr.position.y = O.arrY(O.closed) + (O.dir ? Math.sin(this._covT * 7) * 0.025 * O.dir : 0); covMv = covMv || 2; }
+        else { O.arr.visible = true; if (O.dir && a.map !== this._arrowTex(O.dir)) a.map = this._arrowTex(O.dir); const bob = O.dir ? Math.sin(this._covT * 7) * 0.025 * O.dir : 0;
+          if (O.arrAt) { const q = O.arrAt(O.closed); O.arr.position.set(q[0], q[1] - bob, q[2]); O.arr.quaternion.copy(this.cam.quaternion); } else O.arr.position.y = O.arrY(O.closed) + bob;
+          covMv = covMv || 2; }
       }
     }
     if (covMv === 1) { this.renderer.shadowMap.needsUpdate = true; return 1; }
@@ -2518,9 +2523,22 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
         // Loxone: for half a second around a move it reports `closed` at 0 with no target (current_position_loxone_style -1): not real, skip it
         if (A.target_position === null && A.current_position_loxone_style === -1) continue;
         const rep = 1 - open, dir = st.state === 'closing' ? 1 : st.state === 'opening' ? -1 : 0, tp = Number(A.target_position);
-        O.rep = rep; O.dir = dir; O.goal = isFinite(tp) && A.target_position !== null ? 1 - tp / 100 : dir > 0 ? 1 : 0; O.spd ||= 0.075;
+        // moving: the shutter is estimated by time (about 7 % a second, as Loxone's reports show; learnt from the reports when they
+        // come); stopped: it goes to the position it reports then
+        // Some (Loxone) report their position about every second, others only where they start and stop: the speed is learnt from
+        // both, and kept on this device for the next time
+        const now = performance.now() / 1000, spdKey = 'sweet-home-cover-speed';
+        if (!O.spd) { let m = {}; try { m = JSON.parse(localStorage.getItem(spdKey) || '{}'); } catch (e) {} O.spd = m[cv.entity] || (A.current_position_loxone_style != null ? 0.073 : 0.025); }
+        const learn = v => { if (!(v > 0.004 && v < 0.3)) return; O.spd = O.spd * 0.4 + v * 0.6; try { const m = JSON.parse(localStorage.getItem(spdKey) || '{}'); m[cv.entity] = O.spd; localStorage.setItem(spdKey, JSON.stringify(m)); } catch (e) {} };
+        if (dir && O.dir === dir && O.repT && Math.abs(rep - O.rep) > 0.01) learn(Math.abs(rep - O.rep) / Math.max(0.3, now - O.repT));
+        if (!dir && O.dir && O.run && now - O.run.t > 2) learn(Math.abs(rep - O.run.rep) / (now - O.run.t)); // a whole run: from its start to its stop
+        if (dir && O.dir !== dir) O.run = { t: now, rep: O.rep ?? rep };
+        if (!dir) O.run = null;
+        if (rep !== O.rep || dir !== O.dir) O.repT = now;
         if (!dir) O.tc = rep;
-        else if ((rep - O.tc) * dir > 0 || Math.abs(rep - O.tc) > 0.15) O.tc = rep; // only forward (or when far off): no jumping back between reports
+        else if (O.dir !== dir) O.tc = O.closed; // it starts from where it is shown
+        else if (Math.abs(rep - O.tc) > 0.2) O.tc = rep; // far off the estimate: follow the report
+        O.rep = rep; O.dir = dir; O.goal = isFinite(tp) && A.target_position !== null ? 1 - tp / 100 : dir > 0 ? 1 : 0;
       }
       this._dirty = true;
     }
