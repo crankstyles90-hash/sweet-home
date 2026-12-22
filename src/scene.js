@@ -1266,7 +1266,7 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     if (W.flash) { const now = performance.now(); if (!this._flashAt || now > this._flashAt + 6000) this._flashAt = now + 2500 + Math.random() * 7000; const f = now - this._flashAt; if (f > 0 && f < 220) { this.hemi.intensity += 3 * (f < 60 || (f > 120 && f < 170) ? 1 : 0.2); this._dirty = true; } }
     // fog: the far side of the plot fades into it
     const fg = W.fog ? 1 : W.rain > 0.8 ? 0.35 : 0;
-    if (fg) { const col = new T.Color(0x1b2337); if (!this.scene.fog) this.scene.fog = new T.Fog(col, 10, 60); this.scene.fog.near = 6 + (1 - fg) * 20; this.scene.fog.far = 30 + (1 - fg) * 60; }
+    if (fg) { const col = new T.Color(0x1b2337); if (!this.scene.fog) this.scene.fog = new T.Fog(col, 10, 60); const r = this.orbit?.radius || 25; this.scene.fog.near = r * 0.9 + (1 - fg) * 20; this.scene.fog.far = r * 2.6 + (1 - fg) * 60; } // starts behind the house: it stays clear, the far side fades
     else if (this.scene.fog) this.scene.fog = null;
     for (const m of this.roofMats || []) { const v = this.snowOn ? 0.55 : 0; if (m.emissiveIntensity !== v) { m.emissive?.set(0xe9eef5); m.emissiveIntensity = v; } }
   }
