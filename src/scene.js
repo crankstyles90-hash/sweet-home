@@ -1048,7 +1048,11 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
             { // its roller shutter (`covers`): slats coming down from the top, just outside the glass
               const sm = mat(P, { color: 0x6d5846, roughness: 0.7, map: slatTex }), shm = boxAt(P, sm, inX + nx * 0.05, inZ + nz * 0.05, 0, w, 1, 0.025, rot); shm.visible = false;
               const yTop = y0 + o.y1, hh = o.y1 - o.y0;
-              (this.exOps ||= []).push({ kind: 'win', lv: o.lv, at: [cx, cz], hit: [g, shm], set: closed => { const h2 = Math.max(0.001, closed * hh); shm.scale.y = h2; shm.position.y = yTop - h2 / 2; shm.visible = closed > 0.01; }, closed: 0, open: 0, tc: 0, to: 0 });
+              // while it moves: a small round badge with an arrow riding on its bottom edge (up or down)
+              const am = new T.MeshBasicMaterial({ map: this._arrowTex(1), transparent: true, opacity: 0, depthWrite: false, toneMapped: false, side: T.DoubleSide });
+              const arr = new T.Mesh(new T.PlaneGeometry(0.3, 0.3), am); { const [ax, az] = this.w(inX + nx * 0.075, inZ + nz * 0.075); arr.position.set(ax, 0, az); } arr.rotation.y = rot; arr.visible = false; arr.renderOrder = 5; P.g.add(arr);
+              const arrY = closed => yTop - Math.max(closed * hh, 0.34) + 0.18;
+              (this.exOps ||= []).push({ kind: 'win', lv: o.lv, at: [cx, cz], hit: [g, shm, arr], arr, arrY, set: closed => { const h2 = Math.max(0.001, closed * hh); shm.scale.y = h2; shm.position.y = yTop - h2 / 2; shm.visible = closed > 0.01; }, closed: 0, open: 0, tc: 0, to: 0 });
             }
           } else {
             const leaf = o.garage ? mat(P, { color: 0xffffff, roughness: 0.8, map: tex(32, 64, (g2, W2, H2) => { g2.fillStyle = '#c08550'; g2.fillRect(0, 0, W2, H2); g2.fillStyle = '#9a6538'; for (let i = 0; i < W2; i += 4) g2.fillRect(i, 0, 1, H2); }, Math.max(1, Math.round(w * 3)), 1) }) : wood;
@@ -1432,6 +1436,17 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
       this.flows.push({ entity, curve, pts: pts3, line, pos, n, m, lm, kw: 0, ph: Math.random(), invert: entity === E.battery && E.battery_invert });
     }
   }
+  // the badge on a moving shutter: a round teal disc with a white arrow (dir 1: down, -1: up)
+  _arrowTex(dir) {
+    const k = (this._arrTex ||= {}); if (k[dir]) return k[dir];
+    const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+    g.fillStyle = 'rgba(15,118,110,0.92)'; g.beginPath(); g.arc(64, 64, 60, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 5; g.stroke();
+    g.fillStyle = '#fff'; g.beginPath(); const d = dir > 0 ? 1 : -1;
+    g.moveTo(64, 64 + 36 * d); g.lineTo(30, 64 - 4 * d); g.lineTo(52, 64 - 4 * d); g.lineTo(52, 64 - 34 * d); g.lineTo(76, 64 - 34 * d); g.lineTo(76, 64 - 4 * d); g.lineTo(98, 64 - 4 * d); g.closePath(); g.fill();
+    const t = new this.T.CanvasTexture(c); t.colorSpace = this.T.SRGBColorSpace; return (k[dir] = t);
+  }
+
   _flowFrame(dt, k) {
     if (!this.flows?.length) return 0;
     let on = 0;
@@ -1494,7 +1509,18 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     let covMv = winMv ? 2 : 0;
     if (this._flowFrame(dt, k)) covMv = 2;
     if (this.exRing && this.exRing.t > 0) { const R = this.exRing; R.t = Math.max(0, R.t - dt); const ph = (R.t * 1.6) % 1; R.rm.opacity = R.t > 0 ? 0.9 * (1 - ph) : 0; R.ring.scale.setScalar(1 + ph * 2.2); covMv = covMv || 2; }
-    for (const O of this.exOps || []) { const dc = O.tc - O.closed, dO = O.to - O.open; if (Math.abs(dc) > 0.002 || Math.abs(dO) > 0.002) { O.closed += dc * Math.min(1, dt * 1.6); O.open += dO * Math.min(1, dt * 1.6); O.set(O.closed, O.open); covMv = 1; } }
+    this._covT = (this._covT || 0) + dt;
+    for (const O of this.exOps || []) {
+      // a shutter on its way (`opening` / `closing`): it keeps moving at its own pace between the reports (Loxone: about one a
+      // second), a little ahead of the last one but never past where it is going
+      if (O.dir) { const lim = O.dir > 0 ? Math.min(O.goal, O.rep + 0.12) : Math.max(O.goal, O.rep - 0.12); O.tc = O.dir > 0 ? Math.min(lim, O.tc + O.spd * dt) : Math.max(lim, O.tc - O.spd * dt); }
+      const dc = O.tc - O.closed, dO = O.to - O.open, rate = O.dir ? 6 : 1.6;
+      if (Math.abs(dc) > 0.002 || Math.abs(dO) > 0.002) { O.closed += dc * Math.min(1, dt * rate); O.open += dO * Math.min(1, dt * 1.6); O.set(O.closed, O.open); covMv = 1; }
+      if (O.arr) { // the arrow badge: fades in while it moves, bobs the way it goes
+        const want = O.dir ? 1 : 0, a = O.arr.material; a.opacity += (want - a.opacity) * Math.min(1, dt * 5); if (a.opacity < 0.01 && !want) { if (O.arr.visible) { O.arr.visible = false; covMv = covMv || 2; } }
+        else { O.arr.visible = true; if (O.dir && a.map !== this._arrowTex(O.dir)) a.map = this._arrowTex(O.dir); O.arr.position.y = O.arrY(O.closed) + (O.dir ? Math.sin(this._covT * 7) * 0.025 * O.dir : 0); covMv = covMv || 2; }
+      }
+    }
     if (covMv === 1) { this.renderer.shadowMap.needsUpdate = true; return 1; }
     if (covMv) return 1;
     if (k !== k0 || fMv) { this.renderer.shadowMap.needsUpdate = true; return 1; }
@@ -2486,7 +2512,16 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
     this.fanOn = Object.fromEntries((this.exFans || []).filter(F => F.entity).map(F => { const st = c.s(F.entity); const n = Number(st?.state); return [F.entity, st?.state === 'on' || (isFinite(n) && n > 20)]; }));
     for (const cv of this.exCov || []) { // `covers`: where each shutter / roof window is now
       const st = c.s(cv.entity); if (!st) continue; const pos = Number(st.attributes?.current_position), open = isFinite(pos) ? pos / 100 : st.state === 'open' || st.state === 'opening' ? 1 : 0;
-      if (cv.kind === 'window') cv.O.to = open; else cv.O.tc = 1 - open;
+      if (cv.kind === 'window') cv.O.to = open;
+      else {
+        const A = st.attributes || {}, O = cv.O;
+        // Loxone: for half a second around a move it reports `closed` at 0 with no target (current_position_loxone_style -1): not real, skip it
+        if (A.target_position === null && A.current_position_loxone_style === -1) continue;
+        const rep = 1 - open, dir = st.state === 'closing' ? 1 : st.state === 'opening' ? -1 : 0, tp = Number(A.target_position);
+        O.rep = rep; O.dir = dir; O.goal = isFinite(tp) && A.target_position !== null ? 1 - tp / 100 : dir > 0 ? 1 : 0; O.spd ||= 0.075;
+        if (!dir) O.tc = rep;
+        else if ((rep - O.tc) * dir > 0 || Math.abs(rep - O.tc) > 0.15) O.tc = rep; // only forward (or when far off): no jumping back between reports
+      }
       this._dirty = true;
     }
     if (this.pvRoof?.pvEntity) { // `pv_entity` (roof): the PV power now, as a share of `pv_peak` (W or kW, as the sensor says)
