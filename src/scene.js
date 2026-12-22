@@ -83,10 +83,18 @@ export class HouseScene {
       if (!this.running || this.held || !this.visible || document.hidden) { this.__dirty = true; return; } // asleep until woken
       acc += dt;
       const act = isActive(), need = act ? 1 / 60 : this._anim ? animDt : 0.5; // at most ~60 fps (a 120 / 144 Hz monitor draws every other frame)
-      if (acc >= need - (act ? 0.004 : 0.012)) { this.__dirty = false; this._frame(Math.min(acc, 0.1)); acc = 0; } // up to 12 ms early is fine
+      if (acc >= need - (act ? 0.004 : 0.012)) { this.__dirty = false; try { this._frame(Math.min(acc, 0.1)); } catch (e) { this._frameErr(e); } acc = 0; } // up to 12 ms early is fine
       schedule(isActive() ? 0 : Math.max(0, ((this._anim ? animDt : 0.5) - acc) * 1000 - 17)); // wake one display frame early: the rAF after the timer adds ~16 ms
     };
     this.__dirty = true; this._wake();
+  }
+  // a frame that throws must not stop the 3D view (it would freeze black): draw what there is and show what went wrong
+  _frameErr(e) {
+    try { this.renderer.render(this.scene, this.cam); } catch (e2) { /* nothing to draw */ }
+    const msg = String(e?.stack || e).split('\n').slice(0, 3).join(' | ');
+    if (this._errMsg === msg) return; this._errMsg = msg; console.error('sweet-home: frame', e);
+    let el = this.vp.querySelector('.fr-err'); if (!el) { el = document.createElement('div'); el.className = 'fr-err'; el.style.cssText = 'position:absolute;left:8px;right:8px;top:8px;z-index:30;font:11px/1.3 ui-monospace,monospace;color:#fecaca;background:rgba(127,29,29,.85);padding:6px 8px;border-radius:8px;pointer-events:none;white-space:pre-wrap;word-break:break-all'; this.vp.appendChild(el); }
+    el.textContent = 'Fehler: ' + msg.slice(0, 400);
   }
   get _dirty() { return this.__dirty; }
   set _dirty(v) { this.__dirty = v; if (v) this._wake?.(); }
