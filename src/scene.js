@@ -1133,7 +1133,9 @@ vec4 rlAt( int i ) { return texelFetch( rlTex, ivec2( i % 256, i / 256 ), 0 ); }
         this.pvRoof = R;
         const pp = [], pu = [];
         for (const [a, bb, c, d] of pvMods) {
-          const pts = [[a, bb, 0, 0], [c, bb, 1, 0], [c, d, 1, 1], [a, d, 0, 1]].map(([x, z, uu, vv]) => { const [wx, wz] = this.w(x, z); return [wx, y0 + roofTop(roofs, R.level, x, z, wallH) + 0.14, wz, uu, vv]; });
+          // on a dormer's flat top: one height for the whole module (taken at its middle), so an edge reaching past the dormer's front doesn't drop to the slope below it
+          const mx = (a + c) / 2, mz = (bb + d) / 2, onFlat = R.dormers.some(([da, db, dc, dd]) => mx >= da && mx <= dc && mz >= db && mz <= dd), flatY = onFlat ? roofTop(roofs, R.level, mx, mz, wallH) : 0;
+          const pts = [[a, bb, 0, 0], [c, bb, 1, 0], [c, d, 1, 1], [a, d, 0, 1]].map(([x, z, uu, vv]) => { const [wx, wz] = this.w(x, z); return [wx, y0 + (onFlat ? flatY : roofTop(roofs, R.level, x, z, wallH)) + 0.14, wz, uu, vv]; });
           for (const k of [0, 1, 2, 0, 2, 3]) { pp.push(...pts[k].slice(0, 3)); pu.push(X ? pts[k][3] : pts[k][4], X ? pts[k][4] : pts[k][3]); }
         }
         const g4 = new T.BufferGeometry(); g4.setAttribute('position', new T.Float32BufferAttribute(pp, 3)); g4.setAttribute('uv', new T.Float32BufferAttribute(pu, 2)); g4.computeVertexNormals();
