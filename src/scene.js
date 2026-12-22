@@ -59,6 +59,8 @@ export class HouseScene {
     this.io = new IntersectionObserver(es => { this.visible = es[0].isIntersecting; if (this.visible) this._wake?.(); }, { threshold: 0 }); this.io.observe(this.vp);
     this.visible = true;
     this._visW = () => { if (!document.hidden) this._wake?.(); }; document.addEventListener('visibilitychange', this._visW);
+    // a watchdog: some phones drop the WebGL context without the event (e.g. after a night in the background)
+    this._glDog = setInterval(() => { try { if (!this.lost && this.renderer?.getContext()?.isContextLost()) { this.lost = true; this.card?._glLost?.(this); } } catch (e) { /* gone */ } }, 3000);
     // battery: full frame rate only while the camera / lights / doors are changing or the user is touching the view;
     // ~30 fps for small looping effects (AC airflow, motion rings, pulses); 2 fps when nothing at all moves
     // CPU: the loop no longer asks for a frame 60× a second just to skip most of them — between frames it

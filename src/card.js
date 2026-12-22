@@ -124,7 +124,14 @@ export class SweetHomeCard extends HTMLElement {
       if (scene !== this._three || !this.isConnected) return;
       if (document.hidden) { this._glT = setTimeout(renew, 1000); return; } // in the background: when it is back
       const now = Date.now(); this._glTimes = (this._glTimes || []).filter(t => now - t < 60e3);
-      if (this._glTimes.length >= 3) return;
+      if (this._glTimes.length >= 3) { // given up: a button to start the 3D view again, not a black box
+        const vp = this.$('viewport'); if (vp && !vp.querySelector('.gl-retry')) {
+          const b = document.createElement('button'); b.className = 'gl-retry'; b.textContent = '3D-Ansicht neu starten';
+          b.style.cssText = 'position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);padding:12px 18px;border-radius:14px;border:0;background:#0f766e;color:#fff;font:600 15px system-ui;z-index:20;cursor:pointer';
+          b.onclick = e => { e.stopPropagation(); this._glTimes = []; b.remove(); this._rebuild(false); }; vp.appendChild(b);
+        }
+        return;
+      }
       this._glTimes.push(now); setLiteGL(); this._rebuild(false); // built again with light graphics (on this device from now on)
     };
     this._glT = setTimeout(renew, restored ? 0 : 1500); // a restore usually follows within a second: either way, built again
@@ -142,7 +149,7 @@ export class SweetHomeCard extends HTMLElement {
     else {
       // the house changed: a new 3D view, seen from where the old one was (angle, zoom, floor, view mode)
       if (T3) this._view = { orbit: { ...T3.orbit, target: T3.orbit.target.clone() }, goal: { ...T3.goal, target: T3.goal.target.clone() }, vmode: T3.vmode, mode: T3.mode };
-      try { T3?.pause(); T3?.renderer?.dispose(); T3?.ro?.disconnect(); T3?.io?.disconnect(); } catch (e) { /* gone */ }
+      try { clearInterval(T3?._glDog); T3?.pause(); T3?.renderer?.dispose(); T3?.ro?.disconnect(); T3?.io?.disconnect(); } catch (e) { /* gone */ }
     }
     if (this._sel) this._reselect = this._sel; // the open room stays open
     const tab = this._tab; this._keepTab = tab;
@@ -220,7 +227,7 @@ export class SweetHomeCard extends HTMLElement {
         if (document.hidden) { this._hiddenAt = Date.now(); this._unmountCams(); return; }
         if (this._hiddenAt && Date.now() - this._hiddenAt > 60e3 && this._tab !== 'home') { this._select?.(null); this._setTab(MODEL?.startTab && this._tabOn(MODEL.startTab) ? MODEL.startTab : 'home'); }
         this._hiddenAt = 0; this._refreshCams(true);
-        this._glCheck(); // back from the background: the 3D view may have lost its WebGL context on the way
+        this._glTimes = []; this._glCheck(); // back from the background: the 3D view may have lost its WebGL context on the way (fresh tries)
       };
       document.addEventListener('visibilitychange', this._visH);
     }
